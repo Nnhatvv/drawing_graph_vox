@@ -4,11 +4,15 @@ import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 from matplotlib.ticker import MaxNLocator
 import math, os, datetime, tempfile
+import os
+import re
+!pip install python-pptx
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
 from PIL import Image
 import json
+
 # ===================== CORE PLOT FUNCTION =====================
 def ve_bieu_do(
     df,
@@ -107,7 +111,64 @@ def run_plot(
     x_axis_title,
     y_axis_title
 ):
-    df = pd.read_excel(excel_file.name)
+    
+    try:
+        df = pd.read_excel(excel_file.name)
+    except ValueError as e:
+        if "Excel file format cannot be determined" in str(e):
+            gr.Info(f"Đã tìm thấy file .XLS đang chuyển đổi thành file Excel")
+            
+            # xử lý theo ý bạn
+            try:
+              df_p = pd.read_csv(
+                  excel_file.name,
+                  encoding="gbk",          # logger Trung Quốc
+                  sep=r"\s+",              # nhiều khoảng trắng
+                  skiprows=1,              # bỏ dòng mô tả đầu
+                  na_values=["N/A"],       # chuyển N/A → NaN
+                  engine="python"
+              )
+
+              # 1. Kết hợp ngày + giờ = datetime
+              df_p["datetime"] = pd.to_datetime(
+                  df_p["日期"].astype(str) + " " + df_p["时间"].astype(str),
+                  errors="coerce"
+              )
+
+              df_p = df_p.drop(columns=["日期", "时间"])
+
+              # 2. Đổi 通道 → sensor
+              df_p = df_p.rename(columns=lambda c: re.sub(r"^通道(\d+)$", r"sensor\1", c))
+
+              # 3. Ép kiểu số cho sensor
+              sensor_columns = [c for c in df_p.columns if c.startswith("sensor")]
+
+              df_p[sensor_columns] = df_p[sensor_columns].apply(
+                  pd.to_numeric, errors="coerce"
+              )
+
+              # 4. Out-of-range → NaN
+              # df_p[sensor_columns] = df_p[sensor_columns].where(
+              #     (df_p[sensor_columns] >= -100) & (df_p[sensor_columns] <= 150)
+              # )
+
+              # 5. Đánh dấu cột >70% NaN
+              threshold = 0.70
+              df_p = df_p.rename(columns={
+                  col: f"NaN{col}" if df_p[col].isna().mean() > threshold else col
+                  for col in df_p.columns
+              })
+
+              # 6. Xuất Excel sạch
+              df_p.to_excel("file_da_xu_ly_xong.xlsx", index=False)
+
+              # (Đọc lại)
+              df = pd.read_excel("/content/file_da_xu_ly_xong.xlsx")
+            except Exception as e:
+                raise gr.Error(f"Lỗi xử lý file, vui lòng chọn đúng file .XLS {e}")
+              # df = pd.read_excel(file_path)
+        else:
+            raise gr.Error(f"Lỗi đọc file, vui lòng chọn đúng file Excel")
 
     # ---- Datetime ----
     try:
@@ -267,7 +328,7 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
             label="Y axis title"
         )
     run_btn = gr.Button("🚀 Run")
-    
+
     gallery = gr.Gallery(label="Charts",height=900 , columns=1)
     ppt_file = gr.File(label="Download PPTX")
 
