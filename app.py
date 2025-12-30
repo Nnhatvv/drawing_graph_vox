@@ -6,7 +6,7 @@ from matplotlib.ticker import MaxNLocator
 import math, os, datetime, tempfile
 import os
 import re
-!pip install python-pptx
+
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
