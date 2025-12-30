@@ -6,11 +6,6 @@ from matplotlib.ticker import MaxNLocator
 import math, os, datetime, tempfile
 import os
 import re
-
-try:
-  !pip install python-pptx
-except:
-  pass
   
 from pptx import Presentation
 from pptx.util import Inches, Pt
