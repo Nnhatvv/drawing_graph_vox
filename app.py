@@ -14,11 +14,11 @@ def ve_bieu_do(
     df,
     labels,
     x_time_type,
+    label_position,
     offset_temp_min,
     offset_temp_max,
     scale_temp,
-    charging_title,
-    discharging_title,
+    graph_title,
     mode_label,
     file_stub
 ):
@@ -69,8 +69,11 @@ def ve_bieu_do(
         start = math.floor(min_temp / scale_temp) * scale_temp
         ax1.set_yticks(range(int(start), int(max_temp), scale_temp))
 
-    ax1.set_title(charging_title if mode_label == "Charging" else discharging_title)
-    ax1.legend(loc="upper left")
+    ax1.set_title(graph_title)
+    if label_position == "Right":
+        ax1.legend(loc="upper right")
+    else:
+        ax1.legend(loc="upper left")
 
     img_path = f"{file_stub}_{mode_label}.png"
     plt.savefig(img_path, dpi=300, bbox_inches="tight")
@@ -85,6 +88,7 @@ def run_plot(
     row_start_discharging,
     plot_mode,          # ⭐ mới
     x_time_type,
+    label_position,
     offset_min,
     offset_max,
     scale_temp,
@@ -125,16 +129,20 @@ def run_plot(
     # 2️⃣ CHỌN CHẾ ĐỘ VẼ
     # ==========================================================
     if plot_mode == "Tổng (All data)":
-
+        if row_start_discharging == 0:
+          g_title = charging_title
+        else:
+          g_title = discharging_title
+    
         img = ve_bieu_do(
             df_charging,
             labels,
             x_time_type,
+            label_position,
             offset_min,
             offset_max,
             scale_temp,
-            charging_title,
-            discharging_title,
+            g_title,
             "Charging",
             file_stub
         )
@@ -153,11 +161,11 @@ def run_plot(
                 df_ngay,
                 labels,
                 x_time_type,
+                label_position,
                 offset_min,
                 offset_max,
                 scale_temp,
                 f"{charging_title} - {ngay}",
-                discharging_title,
                 f"Charging {ngay}",
                 file_stub
             )
@@ -192,11 +200,16 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
             label="X-axis time format",
             value="Datetime"
         )
+        label_position = gr.Radio(
+            ["Left", "Right"],
+            label="Label position",
+            value="Left"
+        )
 
     with gr.Row():
-        offset_min = gr.Slider(0, 20, value=5, label="Offset Temp Min")
-        offset_max = gr.Slider(0, 20, value=5, label="Offset Temp Max")
-        scale_temp = gr.Slider(1, 10, value=5, step=1, label="Temperature Scale")
+        offset_min = gr.Slider(-50, 50, value=5, label="Offset Temp Min")
+        offset_max = gr.Slider(-50, 50, value=5, label="Offset Temp Max")
+        scale_temp = gr.Slider(1, 20, value=5, step=1, label="Temperature Scale")
 
     charging_title = gr.Textbox(
         value="BIỂU ĐỒ THÍ NGHIỆM TREO PIN LẠNH",
@@ -206,7 +219,7 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
         value="DISCHARGING CHART",
         label="Discharging chart title"
     )
-    
+
     plot_mode = gr.Radio(
       ["Tổng (All data)", "Theo ngày (Each day)"],
       value="Tổng (All data)",
@@ -229,6 +242,7 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
             row_start,
             plot_mode,      # ⭐ thêm
             x_type,
+            label_position,
             offset_min,
             offset_max,
             scale_temp,
