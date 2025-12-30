@@ -9,7 +9,7 @@ import re
 from PIL import Image
 import json
 import zipfile
-  
+
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
@@ -38,8 +38,8 @@ def ve_bieu_do(
     df_resampled["phút"] = (df_resampled.index - df_resampled.index[0]).total_seconds() / 60
     df_resampled["giờ"] = df_resampled["phút"] / 60
 
-    sensor_columns = [c for c in df.columns if c.startswith("sensor")]
-
+    #sensor_columns = [c for c in df.columns if c.startswith("sensor")]
+    
     fig, ax1 = plt.subplots(figsize=(14, 8))
 
     duration_hours = df_resampled["giờ"].iloc[-1]
@@ -64,19 +64,47 @@ def ve_bieu_do(
     if x_axis_title != "Default":   
       ax1.set_xlabel(x_axis_title)
     # -------- Plot sensors --------
-    for i, col in enumerate(sensor_columns):
-        ax1.plot(x_data, df_resampled[col], label=labels.get(col, col), color=f"C{i}")
+    # for i, col in enumerate(sensor_columns):
+    #     ax1.plot(x_data, df_resampled[col], label=labels.get(col, col), color=f"C{i}")
+
+    plot_sensors = list(labels.keys())
+    plot_sensors = [s for s in plot_sensors if s in df_resampled.columns]
+    for i, sensor in enumerate(plot_sensors):
+        ax1.plot(
+            x_data,
+            df_resampled[sensor],
+            label=labels[sensor],
+            color=f"C{i}"
+        )
+    missing = set(labels.keys()) - set(df_resampled.columns)
+    if missing:
+        gr.Warning(f"Không tìm thấy dữ liệu cho: {', '.join(sorted(missing))}")
+
 
     ax1.set_ylabel(y_axis_title)
     ax1.grid(axis="y")
 
-    if sensor_columns:
-        min_temp = df_resampled[sensor_columns].min().min() - offset_temp_min
-        max_temp = df_resampled[sensor_columns].max().max() + offset_temp_max
-        ax1.set_ylim(min_temp, max_temp)
+    # if sensor_columns:
+    #     min_temp = df_resampled[sensor_columns].min().min() - offset_temp_min
+    #     max_temp = df_resampled[sensor_columns].max().max() + offset_temp_max
+    #     ax1.set_ylim(min_temp, max_temp)
 
-        start = math.floor(min_temp / scale_temp) * scale_temp
-        ax1.set_yticks(range(int(start), int(max_temp), scale_temp))
+    #     start = math.floor(min_temp / scale_temp) * scale_temp
+    #     ax1.set_yticks(range(int(start), int(max_temp), scale_temp))
+    if plot_sensors:
+      data = df_resampled[plot_sensors]
+
+      min_temp = data.min().min() - offset_temp_min
+      max_temp = data.max().max() + offset_temp_max
+
+      ax1.set_ylim(min_temp, max_temp)
+
+      start = math.floor(min_temp / scale_temp) * scale_temp
+      end = math.ceil(max_temp / scale_temp) * scale_temp
+
+      ax1.set_yticks(range(int(start), int(end) + 1, scale_temp))
+
+
 
     ax1.set_title(graph_title)
     if label_position == "Right":
@@ -321,7 +349,9 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
       "sensor5": "Nhiệt độ giữa kho",
       "sensor6": "Nhiệt độ quạt",
       "sensor7": "Nhiệt độ sàn",
-      "sensor8": "Nhiệt độ sàn"
+      "sensor8": "Nhiệt độ sàn",
+      "Temperature Channel 1(temperature_chn1)": "Nhiệt độ Kho lạnh",
+      "18line": "Đường tham chiếu -18"
     }"""
 )
 
