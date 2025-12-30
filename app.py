@@ -10,6 +10,8 @@ from PIL import Image
 import json
 import zipfile
 
+!pip install python-pptx
+  
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
@@ -28,6 +30,7 @@ def ve_bieu_do(
     mode_label,
     x_axis_title,
     y_axis_title,
+    x2_axis_title,
     file_stub
 ):
     df = df.sort_values("datetime")
@@ -104,8 +107,6 @@ def ve_bieu_do(
 
       ax1.set_yticks(range(int(start), int(end) + 1, scale_temp))
 
-
-
     ax1.set_title(graph_title)
     if label_position == "Right":
         ax1.legend(loc="upper right")
@@ -114,6 +115,57 @@ def ve_bieu_do(
 
     ax1.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
     ax1.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
+
+
+    # Vẽ trục phụ cho năng lượng
+    # Danh sách các cột có thể vẽ lên trục phụ
+    energy_cols = [
+        'Compressor', 'Daily consumption', 'sub_label', 'sub_label0',
+        'sub_label1', 'switch_1', 'switch_2', 'switch_3', 'Total Power(P)','Cửa kho đông(magnet_chn2)'
+    ]
+
+    # Kiểm tra có ít nhất một cột tồn tại trong df_resampled
+    has_energy_data = any(col in df_resampled.columns for col in energy_cols)
+    try:
+      if has_energy_data:
+          ax2 = ax1.twinx()
+
+          for col, color in [
+              ('Compressor', 'violet'),
+              ('Daily consumption', 'blue'),
+              ('sub_label0', 'violet'),
+              ('sub_label', 'pink'),
+              ('sub_label1', 'red'),
+              ('switch_1', 'violet'),
+              ('switch_2', 'pink'),
+              ('switch_3', 'red'),
+              ('Cửa kho đông(magnet_chn2)', 'yellow'),
+              ('Total Power(P)', 'blue')
+          ]:
+              if col in df_resampled.columns:
+                  try:
+                      ax2.plot(x_data, df_resampled[col], label=labels.get(col, col), color=color)
+                  except Exception as e:
+                      print(f"Plot {col} error:", e)
+
+
+          ax2.set_ylabel(x2_axis_title, fontsize=12)
+          ax2.tick_params(axis='y', color='orange')
+
+          #from matplotlib.ticker import MaxNLocator
+
+          ax2.set_ylim(0 , 25)
+          ax2.yaxis.set_major_locator(MaxNLocator(nbins='auto', prune=None, steps=[1, 2, 5, 10]))
+
+          # Gộp legend
+          lines_1, labels_1 = ax1.get_legend_handles_labels()
+          lines_2, labels_2 = ax2.get_legend_handles_labels()
+          ax2.legend(lines_1 + lines_2, labels_1 + labels_2, loc='upper left')
+
+          ax2.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
+          ax2.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
+    except Exception as e:
+      raise gr.Warning(f"Lỗi: {e}")
 
     img_path = f"{file_stub}_{mode_label}.png"
     plt.savefig(img_path, dpi=300, bbox_inches="tight")
@@ -138,7 +190,8 @@ def run_plot(
     save_ppt,
     labels_json,
     x_axis_title,
-    y_axis_title
+    y_axis_title,
+    x2_axis_title
 ):
     
     try:
@@ -244,6 +297,7 @@ def run_plot(
             "Charging",
             x_axis_title,
             y_axis_title,
+            x2_axis_title,
             file_stub
         )
         image_paths.append(img)
@@ -270,6 +324,7 @@ def run_plot(
                 f"Charging {ngay}",
                 x_axis_title,
                 y_axis_title,
+                x2_axis_title,
                 file_stub
             )
             image_paths.append(img)
@@ -360,11 +415,15 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
     with gr.Accordion("⚙ Advanced Settings", open=False):
         x_axis_title = gr.Textbox(
             value="Default",
-            label="X axis title"
+            label="X left axis title"
         )
         y_axis_title = gr.Textbox(
             value="Temperature (°C)",
             label="Y axis title"
+        )
+        x2_axis_title = gr.Textbox(
+            value="Power (KW) và Operation status",
+            label="X right axis title"
         )
     run_btn = gr.Button("🚀 Run")
 
@@ -390,7 +449,8 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
             save_ppt,
             labels_input,
             x_axis_title,
-            y_axis_title
+            y_axis_title,
+            x2_axis_title
         ],
         outputs=[gallery, ppt_file,png_zip]
     )
