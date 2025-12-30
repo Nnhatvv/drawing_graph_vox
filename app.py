@@ -79,9 +79,11 @@ def ve_bieu_do(
     return img_path
 
 # ===================== MAIN HANDLER =====================
+
 def run_plot(
     excel_file,
     row_start_discharging,
+    plot_mode,          # ⭐ mới
     x_time_type,
     offset_min,
     offset_max,
@@ -92,6 +94,7 @@ def run_plot(
 ):
     df = pd.read_excel(excel_file.name)
 
+    # ---- Datetime ----
     try:
         df["datetime"] = pd.to_datetime(df["datetime"])
     except:
@@ -107,45 +110,73 @@ def run_plot(
         "sensor7": "Nhiệt độ sàn",
     }
 
-    outputs = []
+    image_paths = []
     file_stub = os.path.splitext(os.path.basename(excel_file.name))[0]
 
+    # ==========================================================
+    # 1️⃣ TÁCH CHARGING / DISCHARGING
+    # ==========================================================
     if row_start_discharging == 0:
-        outputs.append(
-            ve_bieu_do(
-                df, labels, x_time_type,
-                offset_min, offset_max, scale_temp,
-                charging_title, discharging_title,
-                "Charging", file_stub
-            )
-        )
+        df_charging = df
     else:
-        df_charge = df.iloc[:row_start_discharging]
-        df_dis = df.iloc[row_start_discharging:]
+        df_charging = df.iloc[:row_start_discharging]
 
-        outputs.append(
-            ve_bieu_do(df_charge, labels, x_time_type,
-                       offset_min, offset_max, scale_temp,
-                       charging_title, discharging_title,
-                       "Charging", file_stub)
-        )
-        outputs.append(
-            ve_bieu_do(df_dis, labels, x_time_type,
-                       offset_min, offset_max, scale_temp,
-                       charging_title, discharging_title,
-                       "Discharging", file_stub)
-        )
+    # ==========================================================
+    # 2️⃣ CHỌN CHẾ ĐỘ VẼ
+    # ==========================================================
+    if plot_mode == "Tổng (All data)":
 
+        img = ve_bieu_do(
+            df_charging,
+            labels,
+            x_time_type,
+            offset_min,
+            offset_max,
+            scale_temp,
+            charging_title,
+            discharging_title,
+            "Charging",
+            file_stub
+        )
+        image_paths.append(img)
+
+    else:  # 👉 VẼ THEO NGÀY (ĐÚNG LOGIC BẠN ĐƯA)
+
+        df_charging = df_charging.reset_index(drop=True)
+        df_charging["date"] = df_charging["datetime"].dt.date
+
+        for ngay, df_ngay in df_charging.groupby("date"):
+            df_ngay = df_ngay.copy()
+            df_ngay.drop(columns="date", inplace=True)
+
+            img = ve_bieu_do(
+                df_ngay,
+                labels,
+                x_time_type,
+                offset_min,
+                offset_max,
+                scale_temp,
+                f"{charging_title} - {ngay}",
+                discharging_title,
+                f"Charging {ngay}",
+                file_stub
+            )
+            image_paths.append(img)
+
+    # ==========================================================
+    # 3️⃣ POWERPOINT (OPTIONAL)
+    # ==========================================================
     ppt_path = None
-    if save_ppt:
+    if save_ppt and image_paths:
         prs = Presentation()
-        for img in outputs:
+        for img in image_paths:
             slide = prs.slides.add_slide(prs.slide_layouts[6])
             slide.shapes.add_picture(img, Inches(0.5), Inches(0.5), width=Inches(9))
         ppt_path = f"{file_stub}.pptx"
         prs.save(ppt_path)
 
-    return outputs, ppt_path
+    return image_paths, ppt_path
+
 
 # ===================== GRADIO UI =====================
 with gr.Blocks(title="Thermal Experiment Plotter") as demo:
@@ -175,20 +206,34 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
         value="DISCHARGING CHART",
         label="Discharging chart title"
     )
+    
+    plot_mode = gr.Radio(
+      ["Tổng (All data)", "Theo ngày (Each day)"],
+      value="Tổng (All data)",
+      label="Chế độ vẽ biểu đồ"
+  )
 
     save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
 
     run_btn = gr.Button("🚀 Run")
 
-    gallery = gr.Gallery(label="Charts", columns=1)
+    gallery = gr.Gallery(label="Charts",height=900 , columns=1)
     ppt_file = gr.File(label="Download PPTX")
+
+
 
     run_btn.click(
         run_plot,
         inputs=[
-            excel_file, row_start, x_type,
-            offset_min, offset_max, scale_temp,
-            charging_title, discharging_title,
+            excel_file,
+            row_start,
+            plot_mode,      # ⭐ thêm
+            x_type,
+            offset_min,
+            offset_max,
+            scale_temp,
+            charging_title,
+            discharging_title,
             save_ppt
         ],
         outputs=[gallery, ppt_file]
