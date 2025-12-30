@@ -274,4 +274,4 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
         outputs=[gallery, ppt_file]
     )
 
-demo.launch()
+demo.launch(share=True)
