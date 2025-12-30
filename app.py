@@ -6,12 +6,15 @@ from matplotlib.ticker import MaxNLocator
 import math, os, datetime, tempfile
 import os
 import re
+from PIL import Image
+import json
+import zipfile
+
+!pip install python-pptx
   
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
-from PIL import Image
-import json
 
 # ===================== CORE PLOT FUNCTION =====================
 def ve_bieu_do(
@@ -244,6 +247,12 @@ def run_plot(
                 file_stub
             )
             image_paths.append(img)
+    zip_path = None
+    if image_paths:
+        zip_path = f"{file_stub}_charts.zip"
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
+            for img in image_paths:
+                zipf.write(img, arcname=os.path.basename(img))
 
     # ==========================================================
     # 3️⃣ POWERPOINT (OPTIONAL)
@@ -257,7 +266,8 @@ def run_plot(
         ppt_path = f"{file_stub}.pptx"
         prs.save(ppt_path)
 
-    return image_paths, ppt_path
+    #return image_paths, ppt_path
+    return image_paths, ppt_path, zip_path
 
 
 # ===================== GRADIO UI =====================
@@ -332,7 +342,7 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
 
     gallery = gr.Gallery(label="Charts",height=900 , columns=1)
     ppt_file = gr.File(label="Download PPTX")
-
+    png_zip = gr.File(label="Download Charts (PNG ZIP)")
 
 
     run_btn.click(
@@ -354,7 +364,7 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
             x_axis_title,
             y_axis_title
         ],
-        outputs=[gallery, ppt_file]
+        outputs=[gallery, ppt_file,png_zip]
     )
 
 demo.launch()
