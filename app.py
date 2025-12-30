@@ -9,8 +9,6 @@ import re
 from PIL import Image
 import json
 import zipfile
-
-!pip install python-pptx
   
 from pptx import Presentation
 from pptx.util import Inches, Pt
