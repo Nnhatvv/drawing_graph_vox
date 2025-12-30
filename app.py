@@ -21,6 +21,8 @@ def ve_bieu_do(
     scale_temp,
     graph_title,
     mode_label,
+    x_axis_title,
+    y_axis_title,
     file_stub
 ):
     df = df.sort_values("datetime")
@@ -50,16 +52,17 @@ def ve_bieu_do(
 
     else:
         x_data = df_resampled.index
-        ax1.set_xlabel("Time")
+        ax1.set_xlabel("DateTime")
         ax1.xaxis.set_major_formatter(mdates.DateFormatter('%Hh %d-%m'))
         ax1.xaxis.set_major_locator(mdates.AutoDateLocator())
         plt.setp(ax1.xaxis.get_majorticklabels(), rotation=90)
-
+    if x_axis_title != "Default":   
+      ax1.set_xlabel(x_axis_title)
     # -------- Plot sensors --------
     for i, col in enumerate(sensor_columns):
         ax1.plot(x_data, df_resampled[col], label=labels.get(col, col), color=f"C{i}")
 
-    ax1.set_ylabel("Temperature (°C)")
+    ax1.set_ylabel(y_axis_title)
     ax1.grid(axis="y")
 
     if sensor_columns:
@@ -75,6 +78,9 @@ def ve_bieu_do(
         ax1.legend(loc="upper right")
     else:
         ax1.legend(loc="upper left")
+
+    ax1.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
+    ax1.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
 
     img_path = f"{file_stub}_{mode_label}.png"
     plt.savefig(img_path, dpi=300, bbox_inches="tight")
@@ -97,7 +103,9 @@ def run_plot(
     charging_title,
     discharging_title,
     save_ppt,
-    labels_json
+    labels_json,
+    x_axis_title,
+    y_axis_title
 ):
     df = pd.read_excel(excel_file.name)
 
@@ -107,12 +115,10 @@ def run_plot(
     except:
         df["datetime"] = pd.to_datetime(df["datetime"], format="%d/%m/%Y %I:%M %p")
 
-
     try:
         labels = json.loads(labels_json)
     except Exception as e:
         raise gr.Error(f"Lỗi định dạng labels JSON: {e}")
-
 
     image_paths = []
     file_stub = os.path.splitext(os.path.basename(excel_file.name))[0]
@@ -120,7 +126,7 @@ def run_plot(
     # ==========================================================
     # 1️⃣ TÁCH CHARGING / DISCHARGING
     # ==========================================================
-    if row_start_discharging == 0:
+    if row_start_discharging == 0 or row_start_discharging == 1:
         df_charging = df
     else:
         df_charging = df.iloc[:row_start_discharging]
@@ -128,12 +134,12 @@ def run_plot(
     # ==========================================================
     # 2️⃣ CHỌN CHẾ ĐỘ VẼ
     # ==========================================================
-    if plot_mode == "Tổng (All data)":
+    if plot_mode == "Vẽ cả file":
         if row_start_discharging == 0:
           g_title = charging_title
         else:
           g_title = discharging_title
-    
+
         img = ve_bieu_do(
             df_charging,
             labels,
@@ -145,6 +151,8 @@ def run_plot(
             scale_temp,
             g_title,
             "Charging",
+            x_axis_title,
+            y_axis_title,
             file_stub
         )
         image_paths.append(img)
@@ -169,6 +177,8 @@ def run_plot(
                 scale_temp,
                 f"{charging_title} - {ngay}",
                 f"Charging {ngay}",
+                x_axis_title,
+                y_axis_title,
                 file_stub
             )
             image_paths.append(img)
@@ -190,11 +200,11 @@ def run_plot(
 
 # ===================== GRADIO UI =====================
 with gr.Blocks(title="Thermal Experiment Plotter") as demo:
-    gr.Markdown("## 📊 Thermal Experiment Visualization")
+    gr.Markdown("## 📊 Thermal Experiment Visualization - VOX Cool")
 
     with gr.Row():
         excel_file = gr.File(label="Upload Excel (.xlsx)")
-        row_start = gr.Number(label="Row start discharging (0 = only charging, 1 = only discharging)", value=0)
+        row_start = gr.Number(label="Row start discharging (0 = only charging, 1 = only discharging)", minimum=0,value=0)
 
     with gr.Row():
         x_type = gr.Radio(
@@ -202,7 +212,8 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
             label="X-axis time format",
             value="Datetime"
         )
-        mean_time = gr.Number(label="Mean time (Minutes)", 
+        mean_time = gr.Number(label="Mean time (Minutes)",
+                              minimum=1,
                               value=5)
         label_position = gr.Radio(
             ["Left", "Right"],
@@ -225,8 +236,8 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
     )
 
     plot_mode = gr.Radio(
-      ["Tổng (All data)", "Theo ngày (Each day)"],
-      value="Tổng (All data)",
+      ["Vẽ cả file", "Vẽ Theo ngày (Each day)"],
+      value="Vẽ cả file",
       label="Chế độ vẽ biểu đồ"
   )
     labels_input = gr.Textbox(
@@ -244,11 +255,19 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
     }"""
 )
 
-
     save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
 
+    with gr.Accordion("⚙ Advanced Settings", open=False):
+        x_axis_title = gr.Textbox(
+            value="Default",
+            label="X axis title"
+        )
+        y_axis_title = gr.Textbox(
+            value="Temperature (°C)",
+            label="Y axis title"
+        )
     run_btn = gr.Button("🚀 Run")
-
+    
     gallery = gr.Gallery(label="Charts",height=900 , columns=1)
     ppt_file = gr.File(label="Download PPTX")
 
@@ -269,9 +288,11 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
             charging_title,
             discharging_title,
             save_ppt,
-            labels_input
+            labels_input,
+            x_axis_title,
+            y_axis_title
         ],
         outputs=[gallery, ppt_file]
     )
 
-demo.launch(share=True)
+demo.launch()
