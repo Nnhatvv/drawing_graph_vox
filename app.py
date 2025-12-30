@@ -7,6 +7,11 @@ import math, os, datetime, tempfile
 import os
 import re
 
+try:
+  !pip install python-pptx
+except:
+  pass
+  
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
@@ -159,11 +164,12 @@ def run_plot(
                   for col in df_p.columns
               })
 
-              # 6. Xuất Excel sạch
-              df_p.to_excel("file_da_xu_ly_xong.xlsx", index=False)
+              # # 6. Xuất Excel sạch
+              # df_p.to_excel("file_da_xu_ly_xong.xlsx", index=False)
 
-              # (Đọc lại)
-              df = pd.read_excel("/content/file_da_xu_ly_xong.xlsx")
+              # # (Đọc lại)
+              # df = pd.read_excel("/content/file_da_xu_ly_xong.xlsx")
+              df = df_p
             except Exception as e:
                 raise gr.Error(f"Lỗi xử lý file, vui lòng chọn đúng file .XLS {e}")
               # df = pd.read_excel(file_path)
