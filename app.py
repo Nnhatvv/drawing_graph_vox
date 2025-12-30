@@ -1,22 +1,197 @@
 import gradio as gr
+import pandas as pd
+import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
+from matplotlib.ticker import MaxNLocator
+import math, os, datetime, tempfile
+from pptx import Presentation
+from pptx.util import Inches, Pt
+from pptx.enum.text import PP_ALIGN
+from PIL import Image
 
-# def greet(name):
-#     return f"Chào {name} từ Hugging Face!"
+# ===================== CORE PLOT FUNCTION =====================
+def ve_bieu_do(
+    df,
+    labels,
+    x_time_type,
+    offset_temp_min,
+    offset_temp_max,
+    scale_temp,
+    charging_title,
+    discharging_title,
+    mode_label,
+    file_stub
+):
+    df = df.sort_values("datetime")
+    df.set_index("datetime", inplace=True)
 
-# demo = gr.Interface(fn=greet, inputs="text", outputs="text")
-# demo.launch()
+    df_resampled = df.resample("5T").mean(numeric_only=True)
 
-# 2. Định nghĩa hàm xử lý logic
-def greet(name, intensity):
-    return "Chào " + name + "!" * int(intensity)
+    df_resampled["phút"] = (df_resampled.index - df_resampled.index[0]).total_seconds() / 60
+    df_resampled["giờ"] = df_resampled["phút"] / 60
 
-# 3. Thiết lập giao diện
-demo = gr.Interface(
-    fn=greet, 
-    inputs=["text", gr.Slider(value=2, minimum=1, maximum=10, step=1)],
-    outputs="text",
-    title="Giao diện ví dụ trên Colab"
-)
+    sensor_columns = [c for c in df.columns if c.startswith("sensor")]
 
-# 4. Chạy giao diện
+    fig, ax1 = plt.subplots(figsize=(14, 8))
+
+    duration_hours = df_resampled["giờ"].iloc[-1]
+
+    # -------- X axis --------
+    if x_time_type == "Minutes":
+        x_data = df_resampled["phút"]
+        ax1.set_xlabel("Time (Minutes)")
+        ax1.xaxis.set_major_locator(MaxNLocator(nbins=8, integer=True))
+
+    elif x_time_type == "Hours":
+        x_data = df_resampled["giờ"]
+        ax1.set_xlabel("Time (Hours)")
+        ax1.xaxis.set_major_locator(MaxNLocator(nbins=10))
+
+    else:
+        x_data = df_resampled.index
+        ax1.set_xlabel("Time")
+        ax1.xaxis.set_major_formatter(mdates.DateFormatter('%Hh %d-%m'))
+        ax1.xaxis.set_major_locator(mdates.AutoDateLocator())
+        plt.setp(ax1.xaxis.get_majorticklabels(), rotation=90)
+
+    # -------- Plot sensors --------
+    for i, col in enumerate(sensor_columns):
+        ax1.plot(x_data, df_resampled[col], label=labels.get(col, col), color=f"C{i}")
+
+    ax1.set_ylabel("Temperature (°C)")
+    ax1.grid(axis="y")
+
+    if sensor_columns:
+        min_temp = df_resampled[sensor_columns].min().min() - offset_temp_min
+        max_temp = df_resampled[sensor_columns].max().max() + offset_temp_max
+        ax1.set_ylim(min_temp, max_temp)
+
+        start = math.floor(min_temp / scale_temp) * scale_temp
+        ax1.set_yticks(range(int(start), int(max_temp), scale_temp))
+
+    ax1.set_title(charging_title if mode_label == "Charging" else discharging_title)
+    ax1.legend(loc="upper left")
+
+    img_path = f"{file_stub}_{mode_label}.png"
+    plt.savefig(img_path, dpi=300, bbox_inches="tight")
+    plt.close()
+
+    return img_path
+
+# ===================== MAIN HANDLER =====================
+def run_plot(
+    excel_file,
+    row_start_discharging,
+    x_time_type,
+    offset_min,
+    offset_max,
+    scale_temp,
+    charging_title,
+    discharging_title,
+    save_ppt
+):
+    df = pd.read_excel(excel_file.name)
+
+    try:
+        df["datetime"] = pd.to_datetime(df["datetime"])
+    except:
+        df["datetime"] = pd.to_datetime(df["datetime"], format="%d/%m/%Y %I:%M %p")
+
+    labels = {
+        "sensor1": "Pin lạnh sát vách",
+        "sensor2": "Pin lạnh sát trần",
+        "sensor3": "Nhiệt độ dàn lạnh",
+        "sensor4": "Nhiệt độ trần kho",
+        "sensor5": "Nhiệt độ giữa kho",
+        "sensor6": "Nhiệt độ quạt",
+        "sensor7": "Nhiệt độ sàn",
+    }
+
+    outputs = []
+    file_stub = os.path.splitext(os.path.basename(excel_file.name))[0]
+
+    if row_start_discharging == 0:
+        outputs.append(
+            ve_bieu_do(
+                df, labels, x_time_type,
+                offset_min, offset_max, scale_temp,
+                charging_title, discharging_title,
+                "Charging", file_stub
+            )
+        )
+    else:
+        df_charge = df.iloc[:row_start_discharging]
+        df_dis = df.iloc[row_start_discharging:]
+
+        outputs.append(
+            ve_bieu_do(df_charge, labels, x_time_type,
+                       offset_min, offset_max, scale_temp,
+                       charging_title, discharging_title,
+                       "Charging", file_stub)
+        )
+        outputs.append(
+            ve_bieu_do(df_dis, labels, x_time_type,
+                       offset_min, offset_max, scale_temp,
+                       charging_title, discharging_title,
+                       "Discharging", file_stub)
+        )
+
+    ppt_path = None
+    if save_ppt:
+        prs = Presentation()
+        for img in outputs:
+            slide = prs.slides.add_slide(prs.slide_layouts[6])
+            slide.shapes.add_picture(img, Inches(0.5), Inches(0.5), width=Inches(9))
+        ppt_path = f"{file_stub}.pptx"
+        prs.save(ppt_path)
+
+    return outputs, ppt_path
+
+# ===================== GRADIO UI =====================
+with gr.Blocks(title="Thermal Experiment Plotter") as demo:
+    gr.Markdown("## 📊 Thermal Experiment Visualization")
+
+    with gr.Row():
+        excel_file = gr.File(label="Upload Excel (.xlsx)")
+        row_start = gr.Number(label="Row start discharging (0 = only charging)", value=0)
+
+    with gr.Row():
+        x_type = gr.Radio(
+            ["Minutes", "Hours", "Datetime"],
+            label="X-axis time format",
+            value="Datetime"
+        )
+
+    with gr.Row():
+        offset_min = gr.Slider(0, 20, value=5, label="Offset Temp Min")
+        offset_max = gr.Slider(0, 20, value=5, label="Offset Temp Max")
+        scale_temp = gr.Slider(1, 10, value=5, step=1, label="Temperature Scale")
+
+    charging_title = gr.Textbox(
+        value="BIỂU ĐỒ THÍ NGHIỆM TREO PIN LẠNH",
+        label="Charging chart title"
+    )
+    discharging_title = gr.Textbox(
+        value="DISCHARGING CHART",
+        label="Discharging chart title"
+    )
+
+    save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
+
+    run_btn = gr.Button("🚀 Run")
+
+    gallery = gr.Gallery(label="Charts", columns=1)
+    ppt_file = gr.File(label="Download PPTX")
+
+    run_btn.click(
+        run_plot,
+        inputs=[
+            excel_file, row_start, x_type,
+            offset_min, offset_max, scale_temp,
+            charging_title, discharging_title,
+            save_ppt
+        ],
+        outputs=[gallery, ppt_file]
+    )
+
 demo.launch()
