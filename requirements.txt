@@ -1,1 +1,6 @@
 gradio
+pandas
+matplotlib
+python-pptx
+Pillow
+openpyxl
