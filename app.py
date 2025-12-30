@@ -8,12 +8,13 @@ from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
 from PIL import Image
-
+import json
 # ===================== CORE PLOT FUNCTION =====================
 def ve_bieu_do(
     df,
     labels,
     x_time_type,
+    mean_time,
     label_position,
     offset_temp_min,
     offset_temp_max,
@@ -25,7 +26,7 @@ def ve_bieu_do(
     df = df.sort_values("datetime")
     df.set_index("datetime", inplace=True)
 
-    df_resampled = df.resample("5T").mean(numeric_only=True)
+    df_resampled = df.resample(f"{mean_time}T").mean(numeric_only=True)
 
     df_resampled["phút"] = (df_resampled.index - df_resampled.index[0]).total_seconds() / 60
     df_resampled["giờ"] = df_resampled["phút"] / 60
@@ -88,13 +89,15 @@ def run_plot(
     row_start_discharging,
     plot_mode,          # ⭐ mới
     x_time_type,
+    mean_time,
     label_position,
     offset_min,
     offset_max,
     scale_temp,
     charging_title,
     discharging_title,
-    save_ppt
+    save_ppt,
+    labels_json
 ):
     df = pd.read_excel(excel_file.name)
 
@@ -104,15 +107,12 @@ def run_plot(
     except:
         df["datetime"] = pd.to_datetime(df["datetime"], format="%d/%m/%Y %I:%M %p")
 
-    labels = {
-        "sensor1": "Pin lạnh sát vách",
-        "sensor2": "Pin lạnh sát trần",
-        "sensor3": "Nhiệt độ dàn lạnh",
-        "sensor4": "Nhiệt độ trần kho",
-        "sensor5": "Nhiệt độ giữa kho",
-        "sensor6": "Nhiệt độ quạt",
-        "sensor7": "Nhiệt độ sàn",
-    }
+
+    try:
+        labels = json.loads(labels_json)
+    except Exception as e:
+        raise gr.Error(f"Lỗi định dạng labels JSON: {e}")
+
 
     image_paths = []
     file_stub = os.path.splitext(os.path.basename(excel_file.name))[0]
@@ -138,6 +138,7 @@ def run_plot(
             df_charging,
             labels,
             x_time_type,
+            mean_time,
             label_position,
             offset_min,
             offset_max,
@@ -161,6 +162,7 @@ def run_plot(
                 df_ngay,
                 labels,
                 x_time_type,
+                mean_time,
                 label_position,
                 offset_min,
                 offset_max,
@@ -192,7 +194,7 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
 
     with gr.Row():
         excel_file = gr.File(label="Upload Excel (.xlsx)")
-        row_start = gr.Number(label="Row start discharging (0 = only charging)", value=0)
+        row_start = gr.Number(label="Row start discharging (0 = only charging, 1 = only discharging)", value=0)
 
     with gr.Row():
         x_type = gr.Radio(
@@ -200,6 +202,8 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
             label="X-axis time format",
             value="Datetime"
         )
+        mean_time = gr.Number(label="Mean time (Minutes)", 
+                              value=5)
         label_position = gr.Radio(
             ["Left", "Right"],
             label="Label position",
@@ -225,6 +229,21 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
       value="Tổng (All data)",
       label="Chế độ vẽ biểu đồ"
   )
+    labels_input = gr.Textbox(
+      label="Sensor labels (JSON)",
+      lines=10,
+      value="""{
+      "sensor1": "Pin lạnh sát vách",
+      "sensor2": "Pin lạnh sát trần",
+      "sensor3": "Nhiệt độ dàn lạnh",
+      "sensor4": "Nhiệt độ trần kho",
+      "sensor5": "Nhiệt độ giữa kho",
+      "sensor6": "Nhiệt độ quạt",
+      "sensor7": "Nhiệt độ sàn",
+      "sensor8": "Nhiệt độ sàn"
+    }"""
+)
+
 
     save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
 
@@ -242,13 +261,15 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
             row_start,
             plot_mode,      # ⭐ thêm
             x_type,
+            mean_time,
             label_position,
             offset_min,
             offset_max,
             scale_temp,
             charging_title,
             discharging_title,
-            save_ppt
+            save_ppt,
+            labels_input
         ],
         outputs=[gallery, ppt_file]
     )
