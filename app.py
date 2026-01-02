@@ -10,6 +10,8 @@ from PIL import Image
 import json
 import zipfile
 
+
+
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
@@ -18,6 +20,7 @@ from pptx.enum.text import PP_ALIGN
 def ve_bieu_do(
     df,
     labels,
+    labels2,
     x_time_type,
     mean_time,
     label_position,
@@ -40,7 +43,7 @@ def ve_bieu_do(
     df_resampled["giờ"] = df_resampled["phút"] / 60
 
     #sensor_columns = [c for c in df.columns if c.startswith("sensor")]
-    
+
     fig, ax1 = plt.subplots(figsize=(14, 8))
 
     duration_hours = df_resampled["giờ"].iloc[-1]
@@ -62,7 +65,7 @@ def ve_bieu_do(
         ax1.xaxis.set_major_formatter(mdates.DateFormatter('%Hh %d-%m'))
         ax1.xaxis.set_major_locator(mdates.AutoDateLocator())
         plt.setp(ax1.xaxis.get_majorticklabels(), rotation=90)
-    if x_axis_title != "Default":   
+    if x_axis_title != "Default":
       ax1.set_xlabel(x_axis_title)
     # -------- Plot sensors --------
     # for i, col in enumerate(sensor_columns):
@@ -117,35 +120,52 @@ def ve_bieu_do(
 
     # Vẽ trục phụ cho năng lượng
     # Danh sách các cột có thể vẽ lên trục phụ
-    energy_cols = [
-        'Compressor', 'Daily consumption', 'sub_label', 'sub_label0',
-        'sub_label1', 'switch_1', 'switch_2', 'switch_3', 'Total Power(P)','Cửa kho đông(magnet_chn2)'
-    ]
+    # energy_cols = [
+    #     'Compressor', 'Daily consumption', 'sub_label', 'sub_label0',
+    #     'sub_label1', 's1 - Fan(switch_1)', 's2 - Heater(switch_2)', 's3 - SV(switch_3)', 'Total Power(P)','Cửa kho đông(magnet_chn2)'
+    # ]
 
-    # Kiểm tra có ít nhất một cột tồn tại trong df_resampled
-    has_energy_data = any(col in df_resampled.columns for col in energy_cols)
+    # energy_cols = list(labels2.keys())
+
+    # # Kiểm tra có ít nhất một cột tồn tại trong df_resampled
+    # has_energy_data = any(col in df_resampled.columns for col in energy_cols)
+
+    energy_cols = [
+    col for col in labels2.keys()
+    if col in df_resampled.columns
+]
     try:
-      if has_energy_data:
+      if energy_cols:
           ax2 = ax1.twinx()
 
-          for col, color in [
-              ('Compressor', 'violet'),
-              ('Daily consumption', 'blue'),
-              ('sub_label0', 'violet'),
-              ('sub_label', 'pink'),
-              ('sub_label1', 'red'),
-              ('switch_1', 'violet'),
-              ('switch_2', 'pink'),
-              ('switch_3', 'red'),
-              ('Cửa kho đông(magnet_chn2)', 'yellow'),
-              ('Total Power(P)', 'blue')
-          ]:
-              if col in df_resampled.columns:
-                  try:
-                      ax2.plot(x_data, df_resampled[col], label=labels.get(col, col), color=color)
-                  except Exception as e:
-                      print(f"Plot {col} error:", e)
+          # for col, color in [
+          #     ('Compressor', 'violet'),
+          #     ('Daily consumption', 'blue'),
+          #     ('sub_label0', 'violet'),
+          #     ('sub_label', 'pink'),
+          #     ('sub_label1', 'red'),
+          #     ('s1 - Fan(switch_1)', 'violet'),
+          #     ('s2 - Heater(switch_2)', 'pink'),
+          #     ('s3 - SV(switch_3)', 'red'),
+          #     ('Cửa kho đông(magnet_chn2)', 'yellow'),
+          #     ('Total Power(P)', 'blue')
+          # ]:
+          #     if col in df_resampled.columns:
+          #         try:
+          #             ax2.plot(x_data, df_resampled[col], label=labels2.get(col, col), color=color)
+          #         except Exception as e:
+          #             print(f"Plot {col} error:", e)
+   
 
+          colors_ax2 = plt.cm.Dark2.colors  # 8 màu đậm, khác tab10
+
+          for i, col in enumerate(energy_cols):
+                ax2.plot(
+                    x_data,
+                    df_resampled[col],
+                    label=labels2[col],
+                    color=colors_ax2[i % len(colors_ax2)]
+                )
 
           ax2.set_ylabel(x2_axis_title, fontsize=12)
           ax2.tick_params(axis='y', color='orange')
@@ -187,17 +207,18 @@ def run_plot(
     discharging_title,
     save_ppt,
     labels_json,
+    labels2_json,
     x_axis_title,
     y_axis_title,
     x2_axis_title
 ):
-    
+
     try:
         df = pd.read_excel(excel_file.name)
     except ValueError as e:
         if "Excel file format cannot be determined" in str(e):
             gr.Info(f"Đã tìm thấy file .XLS đang chuyển đổi thành file Excel")
-            
+
             # xử lý theo ý bạn
             try:
               df_p = pd.read_csv(
@@ -253,14 +274,23 @@ def run_plot(
 
     # ---- Datetime ----
     try:
-        df["datetime"] = pd.to_datetime(df["datetime"])
-    except:
-        df["datetime"] = pd.to_datetime(df["datetime"], format="%d/%m/%Y %I:%M %p")
+      df['datetime'] = pd.to_datetime(df['datetime'], format='%Y-%m-%d %H:%M:%S')
+    except Exception as e:
+      print("Error datetime 2025-10-31 10:11:11, ",e)
+      try:
+        df['datetime'] = pd.to_datetime(df['datetime'], format='%d/%m/%Y %I:%M %p')
+      except Exception as e:
+        print("Error Time, ",e)
+        df['datetime'] = pd.to_datetime(df['Time'], format='%Y-%m-%d %H:%M:%S')
 
     try:
         labels = json.loads(labels_json)
     except Exception as e:
         raise gr.Error(f"Lỗi định dạng labels JSON: {e}")
+    try:
+        labels2 = json.loads(labels2_json)
+    except Exception as e:
+        raise gr.Error(f"Lỗi định dạng labels2 JSON: {e}")
 
     image_paths = []
     file_stub = os.path.splitext(os.path.basename(excel_file.name))[0]
@@ -285,6 +315,7 @@ def run_plot(
         img = ve_bieu_do(
             df_charging,
             labels,
+            labels2,
             x_time_type,
             mean_time,
             label_position,
@@ -312,6 +343,7 @@ def run_plot(
             img = ve_bieu_do(
                 df_ngay,
                 labels,
+                labels2,
                 x_time_type,
                 mean_time,
                 label_position,
@@ -406,7 +438,7 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
       "Temperature Channel 1(temperature_chn1)": "Nhiệt độ Kho lạnh",
       "18line": "Đường tham chiếu -18"
     }"""
-)
+)  
 
     save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
 
@@ -423,6 +455,21 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
             value="Power (KW) và Operation status",
             label="X right axis title"
         )
+        labels2_input = gr.Textbox(
+      label="Sensor labels 2 (JSON)",
+      lines=10,
+      value="""{     
+      "Cửa kho đông(magnet_chn2)":"Cửa kho đông",
+      "power_consumption": "Power Consumption",
+      "Total Power(P)": "Công suất tiêu thụ",
+      "s1 - Fan(switch_1)": "Chu trình chạy quạt",
+      "s2 - Heater(switch_2)": "Chu trình chạy xả đá",
+      "s3 - SV(switch_3)": "Chu trình chạy máy nén",
+      "Daily consumption": "Công suất (KW)", 
+      "Compressor": "Chu trình chạy máy nén"
+    }"""
+)  
+
     run_btn = gr.Button("🚀 Run")
 
     gallery = gr.Gallery(label="Charts",height=900 , columns=1)
@@ -446,6 +493,7 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
             discharging_title,
             save_ppt,
             labels_input,
+            labels2_input,
             x_axis_title,
             y_axis_title,
             x2_axis_title
