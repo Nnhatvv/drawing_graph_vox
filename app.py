@@ -19,6 +19,8 @@ from pptx.enum.text import PP_ALIGN
 from csv_excel_grouper import CSVExcelGrouper
 
 # ===================== CORE PLOT FUNCTION =====================
+file_paths =None
+
 def ve_bieu_do(
     df,
     labels,
@@ -36,8 +38,11 @@ def ve_bieu_do(
     x2_axis_title,
     file_stub
 ):
-    df = df.sort_values("datetime")
-    df.set_index("datetime", inplace=True)
+    # df = df.sort_values("datetime")
+    # df.set_index("datetime", inplace=True)
+    df = df.sort_values("datetime").copy()
+    df = df.set_index("datetime")
+
 
     df_resampled = df.resample(f"{mean_time}T").mean(numeric_only=True)
 
@@ -196,13 +201,6 @@ def run_plot(
     x2_axis_title,
     process_mode_value
 ):
-    # Chuẩn hóa excel_file
-    if isinstance(excel_file, list):
-        if len(excel_file) == 0:
-            raise gr.Error("Chưa chọn file")
-        excel_file_single = excel_file[0]
-    else:
-        excel_file_single = excel_file
 
     df = None
     if process_mode_value == "VEEVOX":
@@ -223,22 +221,48 @@ def run_plot(
 
         #gr.Info(f"getcwd {os.getcwd()} listdir {os.listdir()}")
 
-        file_paths = [f.name for f in excel_file]
+        # excel_file là gr.File(file_count="multiple")
+        # file_paths = [f.name for f in excel_file]
+        # gr.Info(f"file {file_paths}")
+
+        import shutil
+        work_dir = os.getcwd()
+        csv_paths = []
+
+        for f in excel_file:
+            dst = os.path.join(work_dir, os.path.basename(f.name))
+            shutil.copy(f.name, dst)
+            csv_paths.append(dst)
 
         grouper = CSVExcelGrouper(
-            input_dir=os.getcwd(),   # "/content"
+            input_dir=work_dir,
             output_excel="Combined_Data.xlsx",
             column_groups=COLUMN_GROUPS
         )
+        grouper.run_all()
+        
+
+
         gr.Info(f"Đang xử lý file CSV thành file EXCEL")
         grouper.run_all()
         gr.Info(f"Đã xử lý xong. Đang đọc file EXCEL")
+
+        if not os.path.exists(grouper.output_excel):
+          raise gr.Error("Không tạo được file Excel từ CSV")
         df = pd.read_excel(grouper.output_excel)
+
       except Exception as e:
         traceback.print_exc()
         raise gr.Error(f"Lỗi xử lý CSV: {type(e).__name__}: {e}")
 
     else:
+      # Chuẩn hóa excel_file
+      if isinstance(excel_file, list):
+          if len(excel_file) == 0:
+              raise gr.Error("Chưa chọn file")
+          excel_file_single = excel_file[0]
+      else:
+          excel_file_single = excel_file
       try:
           df = pd.read_excel(excel_file_single.name)
       except ValueError as e:
@@ -301,7 +325,8 @@ def run_plot(
     # ---- Datetime ----
     if df is None or not isinstance(df, pd.DataFrame):
       raise gr.Error("Không có dữ liệu hợp lệ sau khi đọc file")
-
+    #gr.Info(f"header {df.columns.tolist()}")
+    
     try:
       df['datetime'] = pd.to_datetime(df['datetime'], format='%Y-%m-%d %H:%M:%S')
     except Exception as e:
@@ -315,7 +340,7 @@ def run_plot(
         except Exception as e:
           raise gr.Error(f"Lỗi đọc cột thời gian: {e}")
 
-    gr.Info(f"Đang Vẽ biểu đồ")
+    #gr.Info(f"Đang Vẽ biểu đồ")
 
     try:
         labels = json.loads(labels_json)
@@ -328,7 +353,10 @@ def run_plot(
 
     image_paths = []
     #file_stub = os.path.splitext(os.path.basename(excel_file.name))[0]
-    file_stub = os.path.splitext(os.path.basename(excel_file_single.name))[0]
+    try:
+      file_stub = os.path.splitext(os.path.basename(excel_file_single.name))[0]
+    except Exception as e:
+      file_stub = os.path.splitext(os.path.basename(grouper.output_excel))[0]
 
     # ==========================================================
     # 1️⃣ TÁCH CHARGING / DISCHARGING
@@ -399,6 +427,11 @@ def run_plot(
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
             for img in image_paths:
                 zipf.write(img, arcname=os.path.basename(img))
+
+    if image_paths:
+        gr.Success(f"Vẽ thành công {len(image_paths)} biểu đồ")
+    else:
+        raise gr.Error("Không có biểu đồ nào được tạo")
 
     # ==========================================================
     # 3️⃣ POWERPOINT (OPTIONAL)
@@ -517,7 +550,7 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
 
     run_btn = gr.Button("🚀 Run")
 
-    gallery = gr.Gallery(label="Charts",height=900 , columns=1)
+    gallery = gr.Gallery(label="Charts",height=800 , columns=1)
     ppt_file = gr.File(label="Download PPTX")
     png_zip = gr.File(label="Download Charts (PNG ZIP)")
 
