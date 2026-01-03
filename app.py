@@ -9,12 +9,15 @@ import re
 from PIL import Image
 import json
 import zipfile
+import traceback
 
-
+!pip install python-pptx
 
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
+
+from csv_excel_grouper import CSVExcelGrouper
 
 # ===================== CORE PLOT FUNCTION =====================
 def ve_bieu_do(
@@ -138,25 +141,6 @@ def ve_bieu_do(
       if energy_cols:
           ax2 = ax1.twinx()
 
-          # for col, color in [
-          #     ('Compressor', 'violet'),
-          #     ('Daily consumption', 'blue'),
-          #     ('sub_label0', 'violet'),
-          #     ('sub_label', 'pink'),
-          #     ('sub_label1', 'red'),
-          #     ('s1 - Fan(switch_1)', 'violet'),
-          #     ('s2 - Heater(switch_2)', 'pink'),
-          #     ('s3 - SV(switch_3)', 'red'),
-          #     ('Cửa kho đông(magnet_chn2)', 'yellow'),
-          #     ('Total Power(P)', 'blue')
-          # ]:
-          #     if col in df_resampled.columns:
-          #         try:
-          #             ax2.plot(x_data, df_resampled[col], label=labels2.get(col, col), color=color)
-          #         except Exception as e:
-          #             print(f"Plot {col} error:", e)
-   
-
           colors_ax2 = plt.cm.Dark2.colors  # 8 màu đậm, khác tab10
 
           for i, col in enumerate(energy_cols):
@@ -210,67 +194,100 @@ def run_plot(
     labels2_json,
     x_axis_title,
     y_axis_title,
-    x2_axis_title
+    x2_axis_title,
+    process_mode_value
 ):
+    
+    if process_mode_value == "VEEVOX":
+      try:
+        COLUMN_GROUPS = {
+            "Door": ["Cửa kho đông(magnet_chn2)"],
+            "Temperature": ["Temperature Channel 1(temperature_chn1)"],
+            "Switch": [
+                "s1 - Fan(switch_1)",
+                "s2 - Heater(switch_2)",
+                "s3 - SV(switch_3)"
+            ],
+            "Power": [
+                "Energy Power Import(EPI)",
+                "Total Power(P)"
+            ]
+        }
 
-    try:
-        df = pd.read_excel(excel_file.name)
-    except ValueError as e:
-        if "Excel file format cannot be determined" in str(e):
-            gr.Info(f"Đã tìm thấy file .XLS đang chuyển đổi thành file Excel")
+        file_paths = [f.name for f in excel_file]
 
-            # xử lý theo ý bạn
-            try:
-              df_p = pd.read_csv(
-                  excel_file.name,
-                  encoding="gbk",          # logger Trung Quốc
-                  sep=r"\s+",              # nhiều khoảng trắng
-                  skiprows=1,              # bỏ dòng mô tả đầu
-                  na_values=["N/A"],       # chuyển N/A → NaN
-                  engine="python"
-              )
+        grouper = CSVExcelGrouper(
+            input_dir=file_paths,
+            output_excel="Combined_Data.xlsx",
+            column_groups=COLUMN_GROUPS
+        )
+        gr.Info(f"Đang xử lý file CSV thành file EXCEL")
+        grouper.run_all()
+        gr.Info(f"Đã xử lý xong. Đang đọc file EXCEL")
+        df = pd.read_excel(grouper.output_excel)
+      except Exception as e:
+        traceback.print_exc()
+        raise gr.Error(f"Lỗi xử lý CSV: {type(e).__name__}: {e}")
 
-              # 1. Kết hợp ngày + giờ = datetime
-              df_p["datetime"] = pd.to_datetime(
-                  df_p["日期"].astype(str) + " " + df_p["时间"].astype(str),
-                  errors="coerce"
-              )
+    else:  
+      try:
+          df = pd.read_excel(excel_file.name)
+      except ValueError as e:
+          if "Excel file format cannot be determined" in str(e):
+              gr.Info(f"Đã tìm thấy file .XLS đang chuyển đổi thành file Excel")
 
-              df_p = df_p.drop(columns=["日期", "时间"])
+              # xử lý theo ý bạn
+              try:
+                df_p = pd.read_csv(
+                    excel_file.name,
+                    encoding="gbk",          # logger Trung Quốc
+                    sep=r"\s+",              # nhiều khoảng trắng
+                    skiprows=1,              # bỏ dòng mô tả đầu
+                    na_values=["N/A"],       # chuyển N/A → NaN
+                    engine="python"
+                )
 
-              # 2. Đổi 通道 → sensor
-              df_p = df_p.rename(columns=lambda c: re.sub(r"^通道(\d+)$", r"sensor\1", c))
+                # 1. Kết hợp ngày + giờ = datetime
+                df_p["datetime"] = pd.to_datetime(
+                    df_p["日期"].astype(str) + " " + df_p["时间"].astype(str),
+                    errors="coerce"
+                )
 
-              # 3. Ép kiểu số cho sensor
-              sensor_columns = [c for c in df_p.columns if c.startswith("sensor")]
+                df_p = df_p.drop(columns=["日期", "时间"])
 
-              df_p[sensor_columns] = df_p[sensor_columns].apply(
-                  pd.to_numeric, errors="coerce"
-              )
+                # 2. Đổi 通道 → sensor
+                df_p = df_p.rename(columns=lambda c: re.sub(r"^通道(\d+)$", r"sensor\1", c))
 
-              # 4. Out-of-range → NaN
-              # df_p[sensor_columns] = df_p[sensor_columns].where(
-              #     (df_p[sensor_columns] >= -100) & (df_p[sensor_columns] <= 150)
-              # )
+                # 3. Ép kiểu số cho sensor
+                sensor_columns = [c for c in df_p.columns if c.startswith("sensor")]
 
-              # 5. Đánh dấu cột >70% NaN
-              threshold = 0.70
-              df_p = df_p.rename(columns={
-                  col: f"NaN{col}" if df_p[col].isna().mean() > threshold else col
-                  for col in df_p.columns
-              })
+                df_p[sensor_columns] = df_p[sensor_columns].apply(
+                    pd.to_numeric, errors="coerce"
+                )
 
-              # # 6. Xuất Excel sạch
-              # df_p.to_excel("file_da_xu_ly_xong.xlsx", index=False)
+                # 4. Out-of-range → NaN
+                # df_p[sensor_columns] = df_p[sensor_columns].where(
+                #     (df_p[sensor_columns] >= -100) & (df_p[sensor_columns] <= 150)
+                # )
 
-              # # (Đọc lại)
-              # df = pd.read_excel("/content/file_da_xu_ly_xong.xlsx")
-              df = df_p
-            except Exception as e:
-                raise gr.Error(f"Lỗi xử lý file, vui lòng chọn đúng file .XLS {e}")
-              # df = pd.read_excel(file_path)
-        else:
-            raise gr.Error(f"Lỗi đọc file, vui lòng chọn đúng file Excel")
+                # 5. Đánh dấu cột >70% NaN
+                threshold = 0.70
+                df_p = df_p.rename(columns={
+                    col: f"NaN{col}" if df_p[col].isna().mean() > threshold else col
+                    for col in df_p.columns
+                })
+
+                # # 6. Xuất Excel sạch
+                # df_p.to_excel("file_da_xu_ly_xong.xlsx", index=False)
+
+                # # (Đọc lại)
+                # df = pd.read_excel("/content/file_da_xu_ly_xong.xlsx")
+                df = df_p
+              except Exception as e:
+                  raise gr.Error(f"Lỗi xử lý file, vui lòng chọn đúng file .XLS {e}")
+                # df = pd.read_excel(file_path)
+          else:
+              raise gr.Error(f"Lỗi đọc file, vui lòng chọn đúng file Excel")
 
     # ---- Datetime ----
     try:
@@ -282,6 +299,7 @@ def run_plot(
       except Exception as e:
         print("Error Time, ",e)
         df['datetime'] = pd.to_datetime(df['Time'], format='%Y-%m-%d %H:%M:%S')
+        raise gr.Error(f"Lỗi đọc cột thời gian: {e}")
 
     try:
         labels = json.loads(labels_json)
@@ -386,7 +404,12 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
     gr.Markdown("## 📊 Thermal Experiment Visualization - VOX Cool")
 
     with gr.Row():
-        excel_file = gr.File(label="Upload Excel (.xlsx)")
+        #excel_file = gr.File(label="Upload Excel (.xlsx)")
+        excel_file = gr.File(
+          label="Upload data files (.xlsx, .xls, .csv)",
+          file_types=[".xlsx", ".xls", ".csv"],
+          file_count="multiple"
+        )
         row_start = gr.Number(label="Row start discharging (0 = only charging, 1 = only discharging)", minimum=0,value=0)
 
     with gr.Row():
@@ -417,12 +440,17 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
         value="DISCHARGING CHART",
         label="Discharging chart title"
     )
-
-    plot_mode = gr.Radio(
-      ["Vẽ cả file", "Vẽ Theo ngày (Each day)"],
-      value="Vẽ cả file",
-      label="Chế độ vẽ biểu đồ"
-  )
+    with gr.Row():
+      plot_mode = gr.Radio(
+        ["Vẽ cả file", "Vẽ Theo ngày (Each day)"],
+        value="Vẽ cả file",
+        label="Chế độ vẽ biểu đồ"
+    )
+      process_mode = gr.Radio(
+        ["Laboratory", "VOX Cool", "VEEVOX"],
+        value="Laboratory",
+        label="Chế độ xử lý dữ liệu"
+    )
     labels_input = gr.Textbox(
       label="Sensor labels (JSON)",
       lines=10,
@@ -438,7 +466,7 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
       "Temperature Channel 1(temperature_chn1)": "Nhiệt độ Kho lạnh",
       "18line": "Đường tham chiếu -18"
     }"""
-)  
+)
 
     save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
 
@@ -458,17 +486,17 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
         labels2_input = gr.Textbox(
       label="Sensor labels 2 (JSON)",
       lines=10,
-      value="""{     
+      value="""{
       "Cửa kho đông(magnet_chn2)":"Cửa kho đông",
       "power_consumption": "Power Consumption",
       "Total Power(P)": "Công suất tiêu thụ",
       "s1 - Fan(switch_1)": "Chu trình chạy quạt",
       "s2 - Heater(switch_2)": "Chu trình chạy xả đá",
       "s3 - SV(switch_3)": "Chu trình chạy máy nén",
-      "Daily consumption": "Công suất (KW)", 
+      "Daily consumption": "Công suất (KW)",
       "Compressor": "Chu trình chạy máy nén"
     }"""
-)  
+)
 
     run_btn = gr.Button("🚀 Run")
 
@@ -496,7 +524,8 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
             labels2_input,
             x_axis_title,
             y_axis_title,
-            x2_axis_title
+            x2_axis_title,
+            process_mode
         ],
         outputs=[gallery, ppt_file,png_zip]
     )
