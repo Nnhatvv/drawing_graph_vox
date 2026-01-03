@@ -19,7 +19,6 @@ from pptx.enum.text import PP_ALIGN
 from csv_excel_grouper import CSVExcelGrouper
 
 # ===================== CORE PLOT FUNCTION =====================
-file_paths =None
 
 def ve_bieu_do(
     df,
@@ -369,7 +368,7 @@ def run_plot(
     # ==========================================================
     # 2️⃣ CHỌN CHẾ ĐỘ VẼ
     # ==========================================================
-    if plot_mode == "Vẽ cả file":
+    if plot_mode == "Vẽ cả file" or plot_mode == "Vẽ cả hai":
         if row_start_discharging == 0:
           g_title = charging_title
         else:
@@ -394,7 +393,7 @@ def run_plot(
         )
         image_paths.append(img)
 
-    else:  # 👉 VẼ THEO NGÀY (ĐÚNG LOGIC BẠN ĐƯA)
+    if plot_mode == "Vẽ Theo ngày (Each day)" or plot_mode == "Vẽ cả hai":  # 👉 VẼ THEO NGÀY (ĐÚNG LOGIC BẠN ĐƯA)
 
         df_charging = df_charging.reset_index(drop=True)
         df_charging["date"] = df_charging["datetime"].dt.date
@@ -445,15 +444,18 @@ def run_plot(
         ppt_path = f"{file_stub}.pptx"
         prs.save(ppt_path)
 
+    excel_out_path = os.path.abspath(grouper.output_excel)
+    if not os.path.exists(excel_out_path):
+        raise gr.Error("File Excel output chưa được tạo")
     #return image_paths, ppt_path
-    return image_paths, ppt_path, zip_path
+    return image_paths, ppt_path, zip_path, excel_out_path
 
 
 # ===================== GRADIO UI =====================
 with gr.Blocks(title="Thermal Experiment Plotter",
                css="""
                     .gradio-container {
-                        max-width: 1100px;
+                        max-width: 1200px;
                         margin: auto;
                     }
                     """
@@ -499,7 +501,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",
     )
     with gr.Row():
       plot_mode = gr.Radio(
-        ["Vẽ cả file", "Vẽ Theo ngày (Each day)"],
+        ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai"],
         value="Vẽ cả file",
         label="Chế độ vẽ biểu đồ"
     )
@@ -559,9 +561,9 @@ with gr.Blocks(title="Thermal Experiment Plotter",
 
     gallery = gr.Gallery(label="Charts",height=700 , columns=1)
     png_zip = gr.File(label="Download Charts (PNG ZIP)")
+    output_excel_file = gr.File(label="Download Excel")
     ppt_file = gr.File(label="Download PPTX")
-
-
+    
     run_btn.click(
         run_plot,
         inputs=[
@@ -584,7 +586,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",
             x2_axis_title,
             process_mode
         ],
-        outputs=[gallery, ppt_file,png_zip]
+        outputs=[gallery, ppt_file,png_zip,output_excel_file]
     )
 
 demo.launch()
