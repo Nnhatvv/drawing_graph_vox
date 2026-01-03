@@ -240,7 +240,7 @@ def run_plot(
             column_groups=COLUMN_GROUPS
         )
         grouper.run_all()
-        
+
 
 
         gr.Info(f"Đang xử lý file CSV thành file EXCEL")
@@ -326,7 +326,7 @@ def run_plot(
     if df is None or not isinstance(df, pd.DataFrame):
       raise gr.Error("Không có dữ liệu hợp lệ sau khi đọc file")
     #gr.Info(f"header {df.columns.tolist()}")
-    
+
     try:
       df['datetime'] = pd.to_datetime(df['datetime'], format='%Y-%m-%d %H:%M:%S')
     except Exception as e:
@@ -450,7 +450,14 @@ def run_plot(
 
 
 # ===================== GRADIO UI =====================
-with gr.Blocks(title="Thermal Experiment Plotter") as demo:
+with gr.Blocks(title="Thermal Experiment Plotter",
+               css="""
+                    .gradio-container {
+                        max-width: 1100px;
+                        margin: auto;
+                    }
+                    """
+    ) as demo:
     gr.Markdown("## 📊 Thermal Experiment Visualization - VOX Cool")
 
     with gr.Row():
@@ -471,11 +478,11 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
         mean_time = gr.Number(label="Mean time (Minutes)",
                               minimum=1,
                               value=5)
-        label_position = gr.Radio(
-            ["Left", "Right"],
-            label="Label position",
-            value="Left"
-        )
+        process_mode = gr.Radio(
+        ["Laboratory", "VOX Cool", "VEEVOX"],
+        value="Laboratory",
+        label="Chế độ xử lý dữ liệu"
+    )
 
     with gr.Row():
         offset_min = gr.Slider(-50, 50, value=5, label="Offset Temp Min")
@@ -496,11 +503,11 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
         value="Vẽ cả file",
         label="Chế độ vẽ biểu đồ"
     )
-      process_mode = gr.Radio(
-        ["Laboratory", "VOX Cool", "VEEVOX"],
-        value="Laboratory",
-        label="Chế độ xử lý dữ liệu"
-    )
+      label_position = gr.Radio(
+            ["Left", "Right"],
+            label="Label position",
+            value="Left"
+        )
     labels_input = gr.Textbox(
       label="Sensor labels (JSON)",
       lines=10,
@@ -550,9 +557,9 @@ with gr.Blocks(title="Thermal Experiment Plotter") as demo:
 
     run_btn = gr.Button("🚀 Run")
 
-    gallery = gr.Gallery(label="Charts",height=800 , columns=1)
-    ppt_file = gr.File(label="Download PPTX")
+    gallery = gr.Gallery(label="Charts",height=700 , columns=1)
     png_zip = gr.File(label="Download Charts (PNG ZIP)")
+    ppt_file = gr.File(label="Download PPTX")
 
 
     run_btn.click(
