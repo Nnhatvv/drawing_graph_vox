@@ -12,7 +12,6 @@ import zipfile
 import traceback
 
 
-
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
@@ -197,7 +196,15 @@ def run_plot(
     x2_axis_title,
     process_mode_value
 ):
-    
+    # Chuẩn hóa excel_file
+    if isinstance(excel_file, list):
+        if len(excel_file) == 0:
+            raise gr.Error("Chưa chọn file")
+        excel_file_single = excel_file[0]
+    else:
+        excel_file_single = excel_file
+
+    df = None
     if process_mode_value == "VEEVOX":
       try:
         COLUMN_GROUPS = {
@@ -214,10 +221,12 @@ def run_plot(
             ]
         }
 
+        #gr.Info(f"getcwd {os.getcwd()} listdir {os.listdir()}")
+
         file_paths = [f.name for f in excel_file]
 
         grouper = CSVExcelGrouper(
-            input_dir=file_paths,
+            input_dir=os.getcwd(),   # "/content"
             output_excel="Combined_Data.xlsx",
             column_groups=COLUMN_GROUPS
         )
@@ -229,9 +238,9 @@ def run_plot(
         traceback.print_exc()
         raise gr.Error(f"Lỗi xử lý CSV: {type(e).__name__}: {e}")
 
-    else:  
+    else:
       try:
-          df = pd.read_excel(excel_file.name)
+          df = pd.read_excel(excel_file_single.name)
       except ValueError as e:
           if "Excel file format cannot be determined" in str(e):
               gr.Info(f"Đã tìm thấy file .XLS đang chuyển đổi thành file Excel")
@@ -239,7 +248,7 @@ def run_plot(
               # xử lý theo ý bạn
               try:
                 df_p = pd.read_csv(
-                    excel_file.name,
+                    excel_file_single.name,
                     encoding="gbk",          # logger Trung Quốc
                     sep=r"\s+",              # nhiều khoảng trắng
                     skiprows=1,              # bỏ dòng mô tả đầu
@@ -290,6 +299,9 @@ def run_plot(
               raise gr.Error(f"Lỗi đọc file, vui lòng chọn đúng file Excel")
 
     # ---- Datetime ----
+    if df is None or not isinstance(df, pd.DataFrame):
+      raise gr.Error("Không có dữ liệu hợp lệ sau khi đọc file")
+
     try:
       df['datetime'] = pd.to_datetime(df['datetime'], format='%Y-%m-%d %H:%M:%S')
     except Exception as e:
@@ -298,8 +310,12 @@ def run_plot(
         df['datetime'] = pd.to_datetime(df['datetime'], format='%d/%m/%Y %I:%M %p')
       except Exception as e:
         print("Error Time, ",e)
-        df['datetime'] = pd.to_datetime(df['Time'], format='%Y-%m-%d %H:%M:%S')
-        raise gr.Error(f"Lỗi đọc cột thời gian: {e}")
+        try:
+          df['datetime'] = pd.to_datetime(df['Time'], format='%Y-%m-%d %H:%M:%S')
+        except Exception as e:
+          raise gr.Error(f"Lỗi đọc cột thời gian: {e}")
+
+    gr.Info(f"Đang Vẽ biểu đồ")
 
     try:
         labels = json.loads(labels_json)
@@ -311,7 +327,8 @@ def run_plot(
         raise gr.Error(f"Lỗi định dạng labels2 JSON: {e}")
 
     image_paths = []
-    file_stub = os.path.splitext(os.path.basename(excel_file.name))[0]
+    #file_stub = os.path.splitext(os.path.basename(excel_file.name))[0]
+    file_stub = os.path.splitext(os.path.basename(excel_file_single.name))[0]
 
     # ==========================================================
     # 1️⃣ TÁCH CHARGING / DISCHARGING
