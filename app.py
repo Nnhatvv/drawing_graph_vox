@@ -11,15 +11,17 @@ import json
 import zipfile
 import traceback
 
+!pip install python-pptx
 
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
 
 from csv_excel_grouper import CSVExcelGrouper
-from generator import images_to_pptx_from_paths
+from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw
 
 # ===================== CORE PLOT FUNCTION =====================
+
 
 def ve_bieu_do(
     df,
@@ -36,20 +38,22 @@ def ve_bieu_do(
     x_axis_title,
     y_axis_title,
     x2_axis_title,
-    file_stub
+    file_stub,
+    plot_mode,
+    off_time_position
 ):
     # df = df.sort_values("datetime")
     # df.set_index("datetime", inplace=True)
     df = df.sort_values("datetime").copy()
     df = df.set_index("datetime")
+    
 
-
+    #df_resampled = df_resampled.ffill()
     df_resampled = df.resample(f"{mean_time}T").mean(numeric_only=True)
 
     df_resampled["phút"] = (df_resampled.index - df_resampled.index[0]).total_seconds() / 60
     df_resampled["giờ"] = df_resampled["phút"] / 60
 
-    #sensor_columns = [c for c in df.columns if c.startswith("sensor")]
 
     fig, ax1 = plt.subplots(figsize=(14, 8))
 
@@ -75,8 +79,6 @@ def ve_bieu_do(
     if x_axis_title != "Default":
       ax1.set_xlabel(x_axis_title)
     # -------- Plot sensors --------
-    # for i, col in enumerate(sensor_columns):
-    #     ax1.plot(x_data, df_resampled[col], label=labels.get(col, col), color=f"C{i}")
 
     plot_sensors = list(labels.keys())
     plot_sensors = [s for s in plot_sensors if s in df_resampled.columns]
@@ -95,13 +97,6 @@ def ve_bieu_do(
     ax1.set_ylabel(y_axis_title)
     ax1.grid(axis="y")
 
-    # if sensor_columns:
-    #     min_temp = df_resampled[sensor_columns].min().min() - offset_temp_min
-    #     max_temp = df_resampled[sensor_columns].max().max() + offset_temp_max
-    #     ax1.set_ylim(min_temp, max_temp)
-
-    #     start = math.floor(min_temp / scale_temp) * scale_temp
-    #     ax1.set_yticks(range(int(start), int(max_temp), scale_temp))
     if plot_sensors:
       data = df_resampled[plot_sensors]
 
@@ -123,19 +118,6 @@ def ve_bieu_do(
 
     ax1.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
     ax1.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
-
-
-    # Vẽ trục phụ cho năng lượng
-    # Danh sách các cột có thể vẽ lên trục phụ
-    # energy_cols = [
-    #     'Compressor', 'Daily consumption', 'sub_label', 'sub_label0',
-    #     'sub_label1', 's1 - Fan(switch_1)', 's2 - Heater(switch_2)', 's3 - SV(switch_3)', 'Total Power(P)','Cửa kho đông(magnet_chn2)'
-    # ]
-
-    # energy_cols = list(labels2.keys())
-
-    # # Kiểm tra có ít nhất một cột tồn tại trong df_resampled
-    # has_energy_data = any(col in df_resampled.columns for col in energy_cols)
 
     energy_cols = [
     col for col in labels2.keys()
@@ -173,6 +155,25 @@ def ve_bieu_do(
     except Exception as e:
       raise gr.Warning(f"Lỗi: {e}")
 
+       # --- VẼ THỜI GIAN OFF ---
+    if plot_mode == "Tính thời gian OFF":
+      #gr.Info("Tính thời gian OFF")
+      # 3️⃣ tính OFF từ RAW
+      df_raw = df.copy()
+      off_periods = extract_off_periods(
+                df_raw,
+                power_threshold=1,
+                min_duration_min=10,
+            )
+      
+      plot_off_time_from_raw(
+              ax=ax1,
+              off_periods=off_periods,
+              df_raw=df_raw,
+              x_time_type=x_time_type,
+              off_time_position=off_time_position
+            )
+
     img_path = f"{file_stub}_{mode_label}.png"
     plt.savefig(img_path, dpi=300, bbox_inches="tight")
     plt.close()
@@ -199,7 +200,8 @@ def run_plot(
     x_axis_title,
     y_axis_title,
     x2_axis_title,
-    process_mode_value
+    process_mode_value,
+    off_time_position
 ):
 
     df = None
@@ -390,12 +392,14 @@ def run_plot(
             x_axis_title,
             y_axis_title,
             x2_axis_title,
-            file_stub
+            file_stub,
+            plot_mode,
+            off_time_position
         )
         image_paths.append(img)
-
-    if plot_mode == "Vẽ Theo ngày (Each day)" or plot_mode == "Vẽ cả hai":  # 👉 VẼ THEO NGÀY (ĐÚNG LOGIC BẠN ĐƯA)
-
+    # 👉 VẼ THEO NGÀY (ĐÚNG LOGIC BẠN ĐƯA)
+    if plot_mode == "Vẽ Theo ngày (Each day)" or plot_mode == "Vẽ cả hai" or plot_mode == "Tính thời gian OFF":
+        
         df_charging = df_charging.reset_index(drop=True)
         df_charging["date"] = df_charging["datetime"].dt.date
 
@@ -418,7 +422,9 @@ def run_plot(
                 x_axis_title,
                 y_axis_title,
                 x2_axis_title,
-                file_stub
+                file_stub,
+                plot_mode,
+                off_time_position
             )
             image_paths.append(img)
     zip_path = None
@@ -518,7 +524,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",
     )
     with gr.Row():
       plot_mode = gr.Radio(
-        ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai"],
+        ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai","Tính thời gian OFF"],
         value="Vẽ cả file",
         label="Chế độ vẽ biểu đồ"
     )
@@ -547,18 +553,24 @@ with gr.Blocks(title="Thermal Experiment Plotter",
     save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
 
     with gr.Accordion("⚙ Advanced Settings", open=False):
-        x_axis_title = gr.Textbox(
-            value="Default",
-            label="X left axis title"
-        )
+        with gr.Row():
+          x_axis_title = gr.Textbox(
+              value="Default",
+              label="X left axis title"
+          )
+          x2_axis_title = gr.Textbox(
+            value="Power (KW) and Operation status",
+            label="X right axis title"
+          )
         y_axis_title = gr.Textbox(
             value="Temperature (°C)",
             label="Y axis title"
         )
-        x2_axis_title = gr.Textbox(
-            value="Power (KW) and Operation status",
-            label="X right axis title"
-        )
+        # off_time_position = gr.Number(label="OFF time label position",
+        #                       minimum=0,
+        #                       value=0.25)
+        off_time_position = gr.Slider(0, 1, value=0.25, step=0.1, label="OFF time label position")
+        
         labels2_input = gr.Textbox(
       label="Sensor labels 2 (JSON)",
       lines=10,
@@ -601,7 +613,8 @@ with gr.Blocks(title="Thermal Experiment Plotter",
             x_axis_title,
             y_axis_title,
             x2_axis_title,
-            process_mode
+            process_mode,
+            off_time_position
         ],
         outputs=[gallery, ppt_file,png_zip,output_excel_file]
     )
