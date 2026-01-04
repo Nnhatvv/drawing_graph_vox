@@ -4,7 +4,7 @@ from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
 from PIL import Image
-
+import pandas as pd
 
 def images_to_pptx_from_paths(
     image_paths,
@@ -87,3 +87,96 @@ def images_to_pptx_from_paths(
 
     prs.save(output_path)
     return output_path
+
+
+def extract_off_periods(
+    df_raw,
+    power_threshold=1,
+    min_duration_min=10,
+    power_cols=("Total Power(P)", "Daily consumption"),
+):
+    """
+    Trả về danh sách các khoảng OFF từ dữ liệu gốc
+
+    Returns
+    -------
+    list of dict:
+        {start, end, duration_min}
+    """
+    df_raw = df_raw.ffill()
+    if df_raw.empty:
+        print("❌ Không có dữ liệu")
+        return []
+
+    power_col = next(
+        (c for c in power_cols if c in df_raw.columns),
+        None
+    )
+    if power_col is None:
+        raise ValueError("Không tìm thấy cột power")
+
+    df = df_raw.copy()
+    df["is_off"] = df[power_col] < power_threshold
+    df["grp"] = (df["is_off"] != df["is_off"].shift()).cumsum()
+ 
+    off_periods = []
+
+    for _, g in df[df["is_off"]].groupby("grp"):
+        start = g.index[0]
+        end = g.index[-1]
+        dur_min = (end - start).total_seconds() / 60
+        print("dur_min = ",dur_min)
+        if dur_min >= min_duration_min:
+            off_periods.append({
+                "start": start,
+                "end": end,
+                "duration_min": dur_min
+            })
+
+    return off_periods
+
+def plot_off_time_from_raw(
+    ax,
+    off_periods,
+    df_raw,
+    x_time_type,
+    off_time_position
+):
+    if not off_periods:
+        return
+
+    ymin, ymax = ax.get_ylim()
+    y_text = ymin + off_time_position * (ymax - ymin)
+
+    t0 = df_raw.index[0]
+
+    for p in off_periods:
+        mid_time = p["start"] + (p["end"] - p["start"]) / 2
+        dur_min = int(round(p["duration_min"]))
+
+        # ===== X PHẢI CÙNG KIỂU VỚI BIỂU ĐỒ =====
+        if x_time_type == 0:      # Minutes
+            x = (mid_time - t0).total_seconds() / 60
+        elif x_time_type == 1:    # Hours
+            x = (mid_time - t0).total_seconds() / 3600
+        else:                     # DateTime
+            x = mid_time
+
+        h = dur_min // 60
+        m = dur_min % 60
+        label = f"{h}h{m:02d}p" if h > 0 else f"{m}p"
+
+        ax.text(
+            x,
+            y_text,
+            label,
+            ha="center",
+            va="bottom",
+            fontsize=10,
+            fontweight="bold",
+            zorder=100,
+            bbox=dict(facecolor="white", alpha=0.75, edgecolor="none"),
+            clip_on=True,
+        )
+
+
