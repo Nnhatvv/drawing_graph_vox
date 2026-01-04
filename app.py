@@ -11,7 +11,6 @@ import json
 import zipfile
 import traceback
 
-!pip install python-pptx
 
 from pptx import Presentation
 from pptx.util import Inches, Pt
