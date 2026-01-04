@@ -17,6 +17,7 @@ from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
 
 from csv_excel_grouper import CSVExcelGrouper
+from generator import images_to_pptx_from_paths
 
 # ===================== CORE PLOT FUNCTION =====================
 
@@ -86,9 +87,9 @@ def ve_bieu_do(
             label=labels[sensor],
             color=f"C{i}"
         )
-    missing = set(labels.keys()) - set(df_resampled.columns)
-    if missing:
-        gr.Warning(f"Không tìm thấy dữ liệu cho: {', '.join(sorted(missing))}")
+    # missing = set(labels.keys()) - set(df_resampled.columns)
+    # if missing:
+    #     gr.Warning(f"Không tìm thấy dữ liệu cho: {', '.join(sorted(missing))}")
 
 
     ax1.set_ylabel(y_axis_title)
@@ -436,17 +437,33 @@ def run_plot(
     # 3️⃣ POWERPOINT (OPTIONAL)
     # ==========================================================
     ppt_path = None
-    if save_ppt and image_paths:
-        prs = Presentation()
-        for img in image_paths:
-            slide = prs.slides.add_slide(prs.slide_layouts[6])
-            slide.shapes.add_picture(img, Inches(0.5), Inches(0.5), width=Inches(9))
-        ppt_path = f"{file_stub}.pptx"
-        prs.save(ppt_path)
 
-    excel_out_path = os.path.abspath(grouper.output_excel)
-    if not os.path.exists(excel_out_path):
-        raise gr.Error("File Excel output chưa được tạo")
+    # if save_ppt and image_paths:
+    #     prs = Presentation()
+    #     for img in image_paths:
+    #         slide = prs.slides.add_slide(prs.slide_layouts[6])
+    #         slide.shapes.add_picture(img, Inches(0.5), Inches(0.5), width=Inches(9))
+    #     ppt_path = f"{file_stub}.pptx"
+    #     prs.save(ppt_path)
+
+    
+    if save_ppt and image_paths:
+          ppt_path = images_to_pptx_from_paths(
+              image_paths=image_paths,
+              output_path=f"{file_stub}.pptx", 
+              add_title=True
+          )
+
+    # ==========================================================
+    # 4 EXCEL FILE (REQUIREMENT)
+    # ==========================================================
+    if process_mode_value == "VEEVOX" or process_mode_value == "VOX Cool":
+      excel_out_path = os.path.abspath(grouper.output_excel)
+      if not os.path.exists(excel_out_path):
+          gr.Info("File Excel output chưa được tạo")
+          excel_out_path = None
+    else:
+      excel_out_path = None
     #return image_paths, ppt_path
     return image_paths, ppt_path, zip_path, excel_out_path
 
@@ -539,7 +556,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",
             label="Y axis title"
         )
         x2_axis_title = gr.Textbox(
-            value="Power (KW) và Operation status",
+            value="Power (KW) and Operation status",
             label="X right axis title"
         )
         labels2_input = gr.Textbox(
@@ -563,7 +580,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",
     png_zip = gr.File(label="Download Charts (PNG ZIP)")
     output_excel_file = gr.File(label="Download Excel")
     ppt_file = gr.File(label="Download PPTX")
-    
+
     run_btn.click(
         run_plot,
         inputs=[
