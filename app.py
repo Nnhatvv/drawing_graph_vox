@@ -38,14 +38,15 @@ def ve_bieu_do(
     y_axis_title,
     x2_axis_title,
     file_stub,
-    plot_mode,
-    off_time_position
+    off_time_mode,
+    off_time_position,
+    off_time_font_size
 ):
     # df = df.sort_values("datetime")
     # df.set_index("datetime", inplace=True)
     df = df.sort_values("datetime").copy()
     df = df.set_index("datetime")
-    
+
 
     #df_resampled = df_resampled.ffill()
     df_resampled = df.resample(f"{mean_time}T").mean(numeric_only=True)
@@ -155,7 +156,7 @@ def ve_bieu_do(
       raise gr.Warning(f"Lỗi: {e}")
 
        # --- VẼ THỜI GIAN OFF ---
-    if plot_mode == "Tính thời gian OFF":
+    if off_time_mode == 1: # 1 = "Tính thời gian OFF"
       #gr.Info("Tính thời gian OFF")
       # 3️⃣ tính OFF từ RAW
       df_raw = df.copy()
@@ -164,13 +165,14 @@ def ve_bieu_do(
                 power_threshold=1,
                 min_duration_min=10,
             )
-      
+
       plot_off_time_from_raw(
               ax=ax1,
               off_periods=off_periods,
               df_raw=df_raw,
               x_time_type=x_time_type,
-              off_time_position=off_time_position
+              off_time_position=off_time_position,
+              off_time_font_size=off_time_font_size
             )
 
     img_path = f"{file_stub}_{mode_label}.png"
@@ -200,7 +202,8 @@ def run_plot(
     y_axis_title,
     x2_axis_title,
     process_mode_value,
-    off_time_position
+    off_time_position,
+    off_time_font_size
 ):
 
     df = None
@@ -370,6 +373,7 @@ def run_plot(
     # ==========================================================
     # 2️⃣ CHỌN CHẾ ĐỘ VẼ
     # ==========================================================
+    off_time_mode = 0
     if plot_mode == "Vẽ cả file" or plot_mode == "Vẽ cả hai":
         if row_start_discharging == 0:
           g_title = charging_title
@@ -392,13 +396,16 @@ def run_plot(
             y_axis_title,
             x2_axis_title,
             file_stub,
-            plot_mode,
-            off_time_position
+            off_time_mode,
+            off_time_position,
+            off_time_font_size
         )
         image_paths.append(img)
     # 👉 VẼ THEO NGÀY (ĐÚNG LOGIC BẠN ĐƯA)
+    if plot_mode == "Tính thời gian OFF":
+        off_time_mode = 1
     if plot_mode == "Vẽ Theo ngày (Each day)" or plot_mode == "Vẽ cả hai" or plot_mode == "Tính thời gian OFF":
-        
+
         df_charging = df_charging.reset_index(drop=True)
         df_charging["date"] = df_charging["datetime"].dt.date
 
@@ -422,8 +429,9 @@ def run_plot(
                 y_axis_title,
                 x2_axis_title,
                 file_stub,
-                plot_mode,
-                off_time_position
+                off_time_mode,
+                off_time_position,
+                off_time_font_size
             )
             image_paths.append(img)
     zip_path = None
@@ -451,11 +459,11 @@ def run_plot(
     #     ppt_path = f"{file_stub}.pptx"
     #     prs.save(ppt_path)
 
-    
+
     if save_ppt and image_paths:
           ppt_path = images_to_pptx_from_paths(
               image_paths=image_paths,
-              output_path=f"{file_stub}.pptx", 
+              output_path=f"{file_stub}.pptx",
               add_title=True
           )
 
@@ -568,8 +576,13 @@ with gr.Blocks(title="Thermal Experiment Plotter",
         # off_time_position = gr.Number(label="OFF time label position",
         #                       minimum=0,
         #                       value=0.25)
-        off_time_position = gr.Slider(0, 1, value=0.25, step=0.1, label="OFF time label position")
-        
+        with gr.Row("OFF Time Setting"):
+          off_time_position = gr.Slider(0, 1, value=0.25, step=0.1, label="OFF time label position")
+          off_time_font_size = gr.Number(
+                  label="OFF time font size",
+                  minimum=1,
+                  value=12)
+
         labels2_input = gr.Textbox(
       label="Sensor labels 2 (JSON)",
       lines=10,
@@ -613,7 +626,8 @@ with gr.Blocks(title="Thermal Experiment Plotter",
             y_axis_title,
             x2_axis_title,
             process_mode,
-            off_time_position
+            off_time_position,
+            off_time_font_size
         ],
         outputs=[gallery, ppt_file,png_zip,output_excel_file]
     )
