@@ -140,7 +140,8 @@ def plot_off_time_from_raw(
     off_periods,
     df_raw,
     x_time_type,
-    off_time_position
+    off_time_position,
+    off_time_font_size
 ):
     if not off_periods:
         return
@@ -165,6 +166,7 @@ def plot_off_time_from_raw(
         h = dur_min // 60
         m = dur_min % 60
         label = f"{h}h{m:02d}p" if h > 0 else f"{m}p"
+        label = f"OFF\n{label}"
 
         ax.text(
             x,
@@ -172,8 +174,9 @@ def plot_off_time_from_raw(
             label,
             ha="center",
             va="bottom",
-            fontsize=10,
+            fontsize=off_time_font_size,
             fontweight="bold",
+            color="red",
             zorder=100,
             bbox=dict(facecolor="white", alpha=0.75, edgecolor="none"),
             clip_on=True,
