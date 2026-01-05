@@ -203,10 +203,21 @@ def run_plot(
     x2_axis_title,
     process_mode_value,
     off_time_position,
-    off_time_font_size
+    off_time_font_size,
+    off_time_check
 ):
 
     df = None
+    # Kiểm tra nếu có file xlsx thì không xử lý
+    check_xlsx = 0
+    for f in excel_file:
+        filename = os.path.basename(f.name)
+        if filename.lower().endswith((".xlsx", ".xls")):
+            check_xlsx += 1
+            continue
+    if check_xlsx == 1:
+      process_mode_value = "XLSX"
+
     if process_mode_value == "VEEVOX":
       try:
         COLUMN_GROUPS = {
@@ -402,9 +413,11 @@ def run_plot(
         )
         image_paths.append(img)
     # 👉 VẼ THEO NGÀY (ĐÚNG LOGIC BẠN ĐƯA)
-    if plot_mode == "Tính thời gian OFF":
+    #gr.Info(f"off_time_check {off_time_check} {process_mode_value}")
+    if off_time_check == True and process_mode_value != "Laboratory":
+        #gr.Info(f"off_time_mode {off_time_mode}")
         off_time_mode = 1
-    if plot_mode == "Vẽ Theo ngày (Each day)" or plot_mode == "Vẽ cả hai" or plot_mode == "Tính thời gian OFF":
+    if plot_mode == "Vẽ Theo ngày (Each day)" or plot_mode == "Vẽ cả hai":
 
         df_charging = df_charging.reset_index(drop=True)
         df_charging["date"] = df_charging["datetime"].dt.date
@@ -531,7 +544,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",
     )
     with gr.Row():
       plot_mode = gr.Radio(
-        ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai","Tính thời gian OFF"],
+        ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai"],
         value="Vẽ cả file",
         label="Chế độ vẽ biểu đồ"
     )
@@ -556,7 +569,8 @@ with gr.Blocks(title="Thermal Experiment Plotter",
       "18line": "Đường tham chiếu -18"
     }"""
 )
-
+    
+    off_time_check = gr.Checkbox(label="Tính thời gian OFF", value=True)
     save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
 
     with gr.Accordion("⚙ Advanced Settings", open=False):
@@ -627,7 +641,8 @@ with gr.Blocks(title="Thermal Experiment Plotter",
             x2_axis_title,
             process_mode,
             off_time_position,
-            off_time_font_size
+            off_time_font_size,
+            off_time_check
         ],
         outputs=[gallery, ppt_file,png_zip,output_excel_file]
     )
