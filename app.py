@@ -11,6 +11,7 @@ import json
 import zipfile
 import traceback
 
+!pip install python-pptx
 
 from pptx import Presentation
 from pptx.util import Inches, Pt
@@ -212,6 +213,7 @@ def run_plot(
 ):
 
     df = None
+    grouper =None
     # Kiểm tra nếu có file xlsx thì không xử lý
     check_xlsx = 0
     for f in excel_file:
@@ -487,7 +489,7 @@ def run_plot(
     # ==========================================================
     # 4 EXCEL FILE (REQUIREMENT)
     # ==========================================================
-    if process_mode_value == "VEEVOX" or process_mode_value == "VOX Cool":
+    if check_xlsx == 0:
       excel_out_path = os.path.abspath(grouper.output_excel)
       if not os.path.exists(excel_out_path):
           gr.Info("File Excel output chưa được tạo")
