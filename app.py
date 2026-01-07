@@ -160,13 +160,13 @@ def ve_bieu_do(
       #gr.Info("Tính thời gian OFF")
       # 3️⃣ tính OFF từ RAW
       df_raw = df.copy()
-      off_periods = extract_off_periods(
+      try:
+        off_periods = extract_off_periods(
                 df_raw,
                 power_threshold=1,
                 min_duration_min=10,
             )
-
-      plot_off_time_from_raw(
+        plot_off_time_from_raw(
               ax=ax1,
               off_periods=off_periods,
               df_raw=df_raw,
@@ -174,6 +174,10 @@ def ve_bieu_do(
               off_time_position=off_time_position,
               off_time_font_size=off_time_font_size
             )
+      except Exception as e:
+        raise gr.Error(f"Không tìm thấy bất kỳ cột Công suất nào")
+      
+      
 
     img_path = f"{file_stub}_{mode_label}.png"
     plt.savefig(img_path, dpi=300, bbox_inches="tight")
@@ -215,10 +219,10 @@ def run_plot(
         if filename.lower().endswith((".xlsx", ".xls")):
             check_xlsx += 1
             continue
-    if check_xlsx == 1:
-      process_mode_value = "XLSX"
+    # if check_xlsx == 1:
+    #   process_mode_value_data = "XLSX"
 
-    if process_mode_value == "VEEVOX":
+    if process_mode_value == "VEEVOX" and check_xlsx == 0:
       try:
         COLUMN_GROUPS = {
             "Door": ["Cửa kho đông(magnet_chn2)"],
@@ -569,8 +573,8 @@ with gr.Blocks(title="Thermal Experiment Plotter",
       "18line": "Đường tham chiếu -18"
     }"""
 )
-    
-    off_time_check = gr.Checkbox(label="Tính thời gian OFF", value=True)
+
+    off_time_check = gr.Checkbox(label="Tính thời gian OFF (Không áp dụng cho Laboratory)", value=True)
     save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
 
     with gr.Accordion("⚙ Advanced Settings", open=False):
@@ -591,11 +595,11 @@ with gr.Blocks(title="Thermal Experiment Plotter",
         #                       minimum=0,
         #                       value=0.25)
         with gr.Row("OFF Time Setting"):
-          off_time_position = gr.Slider(0, 1, value=0.25, step=0.1, label="OFF time label position")
+          off_time_position = gr.Slider(0, 1, value=0.25, step=0.01, label="OFF time label position")
           off_time_font_size = gr.Number(
                   label="OFF time font size",
                   minimum=1,
-                  value=12)
+                  value=12 )
 
         labels2_input = gr.Textbox(
       label="Sensor labels 2 (JSON)",
