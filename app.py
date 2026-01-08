@@ -11,6 +11,10 @@ import json
 import zipfile
 import traceback
 
+# !pip install python-pptx
+# from google.colab import userdata
+# BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
+
 
 from pptx import Presentation
 from pptx.util import Inches, Pt
@@ -345,7 +349,7 @@ def run_plot(
 
     if process_mode_value == "VOX Cool":
       try:
-        url_def =BLYNK_TOKEN_API+ "31"
+        url_def =BLYNK_TOKEN_API+"31"
         url_comp =BLYNK_TOKEN_API+"32"
         url_fan =BLYNK_TOKEN_API+"20"
         url_power =BLYNK_TOKEN_API+"25"
@@ -358,12 +362,13 @@ def run_plot(
             "power": url_power,
             "energy": url_energy,
         }
-
+        gr.Info(f"Đang tải file từ Blynk và gộp file")
         df_sheet2 = merge_blynk_pins(urls)
         excel_out_path = merge_into_excel(
                 excel_path=excel_file_single.name,
                 sheet2_df=df_sheet2
             )
+        gr.Success(f"Đã xử lý file từ Blynk xong")
         from datetime import datetime as datetime2
         from zoneinfo import ZoneInfo
         import shutil
