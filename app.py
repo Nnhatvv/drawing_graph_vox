@@ -4,12 +4,13 @@ import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 from matplotlib.ticker import MaxNLocator
 import math, os, datetime, tempfile
-import os
 import re
 from PIL import Image
 import json
 import zipfile
 import traceback
+from zoneinfo import ZoneInfo
+import shutil
 
 # !pip install python-pptx
 # from google.colab import userdata
@@ -249,7 +250,7 @@ def run_plot(
         # file_paths = [f.name for f in excel_file]
         # gr.Info(f"file {file_paths}")
 
-        import shutil
+        
         work_dir = os.getcwd()
         csv_paths = []
 
@@ -349,11 +350,11 @@ def run_plot(
 
     if process_mode_value == "VOX Cool":
       try:
-        url_def = BLYNK_TOKEN_API+"31"
-        url_comp = BLYNK_TOKEN_API+"32"
-        url_fan = BLYNK_TOKEN_API+"20"
-        url_power = BLYNK_TOKEN_API+"25"
-        url_energy = BLYNK_TOKEN_API+"26"
+        url_def =BLYNK_TOKEN_API+"31"
+        url_comp =BLYNK_TOKEN_API+"32"
+        url_fan =BLYNK_TOKEN_API+"20"
+        url_power =BLYNK_TOKEN_API+"25"
+        url_energy =BLYNK_TOKEN_API+"26"
 
         urls = {
             "def": url_def,
@@ -369,13 +370,10 @@ def run_plot(
                 sheet2_df=df_sheet2
             )
         gr.Success(f"Đã xử lý file từ Blynk xong")
-        from datetime import datetime as datetime2
-        from zoneinfo import ZoneInfo
-        import shutil
 
         def zip_blynk_cache():
           tz = ZoneInfo("Asia/Ho_Chi_Minh")
-          ts = datetime2.now(tz).strftime("%Y%m%d_%H%M")
+          ts = datetime.datetime.now(tz).strftime("%Y%m%d_%H%M")
 
           zip_name = f"blynk_csv_backup_{ts}"
           zip_path = shutil.make_archive(
