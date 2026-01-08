@@ -349,12 +349,17 @@ def run_plot(
 
     if process_mode_value == "VOX Cool":
       try:
-        url_def =BLYNK_TOKEN_API+"31"
-        url_comp =BLYNK_TOKEN_API+"32"
-        url_fan =BLYNK_TOKEN_API+"20"
-        url_power =BLYNK_TOKEN_API+"25"
-        url_energy =BLYNK_TOKEN_API+"26"
-
+        url_def = BLYNK_TOKEN_API+"31"
+        url_comp = BLYNK_TOKEN_API+"32"
+        url_fan = BLYNK_TOKEN_API+"20"
+        url_power = BLYNK_TOKEN_API+"25"
+        url_energy = BLYNK_TOKEN_API+"26"
+        # https://sgp1.blynk.cloud/api_device_data_2463013_2026-01-08T03-19-42-861.zip
+        url_def ="https://sgp1.blynk.cloud/api_device_data_2463013_2026-01-08T03-19-42-861.zip"
+        url_comp ="https://sgp1.blynk.cloud/api_device_data_2463013_2026-01-08T03-19-42-861.zip"
+        url_fan ="https://sgp1.blynk.cloud/api_device_data_2463013_2026-01-08T03-19-42-861.zip"
+        url_power ="https://sgp1.blynk.cloud/api_device_data_2463013_2026-01-08T03-19-42-861.zip"
+        url_energy ="https://sgp1.blynk.cloud/api_device_data_2463013_2026-01-08T03-19-42-861.zip"
         urls = {
             "def": url_def,
             "comp": url_comp,
