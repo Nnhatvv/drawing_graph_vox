@@ -12,14 +12,13 @@ import zipfile
 import traceback
 
 
-
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
 
 from csv_excel_grouper import CSVExcelGrouper
 from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw
-
+from blynk_loader import merge_blynk_pins, merge_into_excel
 # ===================== CORE PLOT FUNCTION =====================
 
 
@@ -177,8 +176,8 @@ def ve_bieu_do(
             )
       except Exception as e:
         raise gr.Error(f"Không tìm thấy bất kỳ cột Công suất nào")
-      
-      
+
+
 
     img_path = f"{file_stub}_{mode_label}.png"
     plt.savefig(img_path, dpi=300, bbox_inches="tight")
@@ -343,6 +342,54 @@ def run_plot(
           else:
               raise gr.Error(f"Lỗi đọc file, vui lòng chọn đúng file Excel")
 
+
+    if process_mode_value == "VOX Cool":
+      try:
+        url_def =BLYNK_TOKEN_API+ "31"
+        url_comp =BLYNK_TOKEN_API+"32"
+        url_fan =BLYNK_TOKEN_API+"20"
+        url_power =BLYNK_TOKEN_API+"25"
+        url_energy =BLYNK_TOKEN_API+"26"
+
+        urls = {
+            "def": url_def,
+            "comp": url_comp,
+            "fan": url_fan,
+            "power": url_power,
+            "energy": url_energy,
+        }
+
+        df_sheet2 = merge_blynk_pins(urls)
+        excel_out_path = merge_into_excel(
+                excel_path=excel_file_single.name,
+                sheet2_df=df_sheet2
+            )
+        from datetime import datetime as datetime2
+        from zoneinfo import ZoneInfo
+        import shutil
+
+        def zip_blynk_cache():
+          tz = ZoneInfo("Asia/Ho_Chi_Minh")
+          ts = datetime2.now(tz).strftime("%Y%m%d_%H%M")
+
+          zip_name = f"blynk_csv_backup_{ts}"
+          zip_path = shutil.make_archive(
+              zip_name,
+              "zip",
+              "blynk_cache"
+          )
+
+          return os.path.abspath(zip_path)
+
+        blynk_zip_file = zip_blynk_cache()
+        if not os.path.exists(blynk_zip_file):
+          blynk_zip_file = None
+
+        df = pd.read_excel(excel_file_single.name)
+
+      except Exception as e:
+        raise gr.Error(f"Lỗi merge Blynk: {e}")
+
     # ---- Datetime ----
     if df is None or not isinstance(df, pd.DataFrame):
       raise gr.Error("Không có dữ liệu hợp lệ sau khi đọc file")
@@ -478,7 +525,6 @@ def run_plot(
     #     ppt_path = f"{file_stub}.pptx"
     #     prs.save(ppt_path)
 
-
     if save_ppt and image_paths:
           ppt_path = images_to_pptx_from_paths(
               image_paths=image_paths,
@@ -486,18 +532,18 @@ def run_plot(
               add_title=True
           )
 
-    # ==========================================================
-    # 4 EXCEL FILE (REQUIREMENT)
+        # ==========================================================
+    # 0 EXCEL FILE (REQUIREMENT)
     # ==========================================================
     if check_xlsx == 0:
       excel_out_path = os.path.abspath(grouper.output_excel)
       if not os.path.exists(excel_out_path):
           gr.Info("File Excel output chưa được tạo")
           excel_out_path = None
-    else:
-      excel_out_path = None
-    #return image_paths, ppt_path
-    return image_paths, ppt_path, zip_path, excel_out_path
+    # else:
+    #   excel_out_path = None
+ 
+    return image_paths, ppt_path, zip_path, excel_out_path,blynk_zip_file
 
 
 # ===================== GRADIO UI =====================
@@ -624,6 +670,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",
     png_zip = gr.File(label="Download Charts (PNG ZIP)")
     output_excel_file = gr.File(label="Download Excel")
     ppt_file = gr.File(label="Download PPTX")
+    blynk_zip_file = gr.File(label="Download Blynk CSV data")
 
     run_btn.click(
         run_plot,
@@ -650,7 +697,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",
             off_time_font_size,
             off_time_check
         ],
-        outputs=[gallery, ppt_file,png_zip,output_excel_file]
+        outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
     )
 
 demo.launch()
