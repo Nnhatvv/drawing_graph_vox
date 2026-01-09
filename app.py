@@ -218,6 +218,7 @@ def run_plot(
 
     df = None
     grouper =None
+    excel_out_path = None
     # Kiểm tra nếu có file xlsx thì không xử lý
     check_xlsx = 0
     for f in excel_file:
