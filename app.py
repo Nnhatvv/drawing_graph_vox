@@ -16,7 +16,7 @@ import shutil
 # from google.colab import userdata
 # BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
 
-BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
+#BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
 from pptx import Presentation
 from pptx.util import Inches, Pt
@@ -53,7 +53,7 @@ def ve_bieu_do(
 ):
     # df = df.sort_values("datetime")
     # df.set_index("datetime", inplace=True)
-    if off_time_mode ==2:
+    if off_time_mode >=2:
       df = add_18line_column(df, value =above_temp_ref)
 
 
@@ -169,7 +169,7 @@ def ve_bieu_do(
       raise gr.Warning(f"Lỗi: {e}")
 
        # --- VẼ THỜI GIAN OFF ---
-    if off_time_mode >= 1: # 1 = "Tính thời gian OFF"
+    if off_time_mode == 1 or off_time_mode == 3: # 1 = "Tính thời gian OFF"
       #gr.Info("Tính thời gian OFF")
       # 3️⃣ tính OFF từ RAW
       df_raw = df.copy()
@@ -189,12 +189,17 @@ def ve_bieu_do(
             )
       except Exception as e:
         raise gr.Error(f"Không tìm thấy bất kỳ cột Công suất nào")
-      if off_time_mode == 2:
-            
+    if off_time_mode >= 2:
+          if "sensor1" in df.columns:
+              temp_coll= "sensor1"
+          if "Temperature Channel 1(temperature_chn1)" in df.columns:
+              temp_coll= "Temperature Channel 1(temperature_chn1)"
+
+                
           df_raw = df.copy()
           temp_periods = extract_temp_above_periods(
               df_raw=df_raw,
-              temp_col="Temperature Channel 1(temperature_chn1)",
+              temp_col=temp_coll,
               threshold=above_temp_ref,
               min_duration_min=10,
           )
@@ -208,8 +213,7 @@ def ve_bieu_do(
               font_size=above_time_font_size,
               threshold=above_temp_ref
           )
-
-
+       
     img_path = f"{file_stub}_{mode_label}.png"
     plt.savefig(img_path, dpi=300, bbox_inches="tight")
     plt.close()
@@ -504,12 +508,18 @@ def run_plot(
         )
         image_paths.append(img)
     # 👉 VẼ THEO NGÀY (ĐÚNG LOGIC BẠN ĐƯA)
-    #gr.Info(f"off_time_check {off_time_check} {process_mode_value}")
+
+    # 0 không vẽ, 1 vẽ OFF, 2 vẽ ABOVE, 3 VẼ CẢ HAI
     if off_time_check == True and process_mode_value != "Laboratory":
         #gr.Info(f"off_time_mode {off_time_mode}")
         off_time_mode = 1
-    if above_temp_time_check == True and process_mode_value != "Laboratory":
+
+        if above_temp_time_check == True:
+            off_time_mode = 3
+    elif off_time_check == False and above_temp_time_check == True and process_mode_value != "Laboratory":
         off_time_mode = 2
+    
+
     if plot_mode == "Vẽ Theo ngày (Each day)" or plot_mode == "Vẽ cả hai":
 
         df_charging = df_charging.reset_index(drop=True)
@@ -696,7 +706,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",
           above_temp_ref = gr.Number(
                   label="Above Temperature Reference",
                   value=-18 )
-          above_time_position = gr.Slider(0, 1, value=0.55, step=0.01, label="Above Temp. Label position")
+          above_time_position = gr.Slider(0, 1, value=0.54, step=0.01, label="Above Temp. Label position")
           above_time_font_size = gr.Number(
                   label="Above Temperature time font size",
                   minimum=1,
