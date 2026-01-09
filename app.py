@@ -15,6 +15,7 @@ import shutil
 # !pip install python-pptx
 # from google.colab import userdata
 # BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
+
 BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
 from pptx import Presentation
@@ -22,7 +23,7 @@ from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
 
 from csv_excel_grouper import CSVExcelGrouper
-from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw
+from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw, extract_temp_above_periods, plot_temp_above_time_from_raw,add_18line_column
 from blynk_loader import merge_blynk_pins, merge_into_excel
 # ===================== CORE PLOT FUNCTION =====================
 
@@ -45,10 +46,17 @@ def ve_bieu_do(
     file_stub,
     off_time_mode,
     off_time_position,
-    off_time_font_size
+    off_time_font_size,
+    above_temp_ref,
+    above_time_position,
+    above_time_font_size
 ):
     # df = df.sort_values("datetime")
     # df.set_index("datetime", inplace=True)
+    if off_time_mode ==2:
+      df = add_18line_column(df, value =above_temp_ref)
+
+
     df = df.sort_values("datetime").copy()
     df = df.set_index("datetime")
 
@@ -161,7 +169,7 @@ def ve_bieu_do(
       raise gr.Warning(f"Lỗi: {e}")
 
        # --- VẼ THỜI GIAN OFF ---
-    if off_time_mode == 1: # 1 = "Tính thời gian OFF"
+    if off_time_mode >= 1: # 1 = "Tính thời gian OFF"
       #gr.Info("Tính thời gian OFF")
       # 3️⃣ tính OFF từ RAW
       df_raw = df.copy()
@@ -181,7 +189,25 @@ def ve_bieu_do(
             )
       except Exception as e:
         raise gr.Error(f"Không tìm thấy bất kỳ cột Công suất nào")
+      if off_time_mode == 2:
+            
+          df_raw = df.copy()
+          temp_periods = extract_temp_above_periods(
+              df_raw=df_raw,
+              temp_col="Temperature Channel 1(temperature_chn1)",
+              threshold=above_temp_ref,
+              min_duration_min=10,
+          )
 
+          plot_temp_above_time_from_raw( 
+              ax=ax1,
+              temp_periods=temp_periods,
+              df_raw=df_raw,
+              x_time_type=x_time_type,
+              label_position=above_time_position,
+              font_size=above_time_font_size,
+              threshold=above_temp_ref
+          )
 
 
     img_path = f"{file_stub}_{mode_label}.png"
@@ -213,12 +239,17 @@ def run_plot(
     process_mode_value,
     off_time_position,
     off_time_font_size,
-    off_time_check
+    off_time_check,
+    above_temp_time_check,
+    above_temp_ref,
+    above_time_position,
+    above_time_font_size
 ):
 
     df = None
-    grouper =None
+    grouper = None
     excel_out_path = None
+    blynk_zip_file = None
     # Kiểm tra nếu có file xlsx thì không xử lý
     check_xlsx = 0
     for f in excel_file:
@@ -251,7 +282,7 @@ def run_plot(
         # file_paths = [f.name for f in excel_file]
         # gr.Info(f"file {file_paths}")
 
-        
+
         work_dir = os.getcwd()
         csv_paths = []
 
@@ -466,7 +497,10 @@ def run_plot(
             file_stub,
             off_time_mode,
             off_time_position,
-            off_time_font_size
+            off_time_font_size,
+            above_temp_ref,
+            above_time_position,
+            above_time_font_size
         )
         image_paths.append(img)
     # 👉 VẼ THEO NGÀY (ĐÚNG LOGIC BẠN ĐƯA)
@@ -474,6 +508,8 @@ def run_plot(
     if off_time_check == True and process_mode_value != "Laboratory":
         #gr.Info(f"off_time_mode {off_time_mode}")
         off_time_mode = 1
+    if above_temp_time_check == True and process_mode_value != "Laboratory":
+        off_time_mode = 2
     if plot_mode == "Vẽ Theo ngày (Each day)" or plot_mode == "Vẽ cả hai":
 
         df_charging = df_charging.reset_index(drop=True)
@@ -501,7 +537,10 @@ def run_plot(
                 file_stub,
                 off_time_mode,
                 off_time_position,
-                off_time_font_size
+                off_time_font_size,
+                above_temp_ref,
+                above_time_position,
+                above_time_font_size
             )
             image_paths.append(img)
     zip_path = None
@@ -546,7 +585,7 @@ def run_plot(
           excel_out_path = None
     # else:
     #   excel_out_path = None
- 
+
     return image_paths, ppt_path, zip_path, excel_out_path,blynk_zip_file
 
 
@@ -627,6 +666,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",
 )
 
     off_time_check = gr.Checkbox(label="Tính thời gian OFF (Không áp dụng cho Laboratory)", value=True)
+    above_temp_time_check = gr.Checkbox(label="Tính thời gian Nhiệt độ trên ngưỡng (Không áp dụng cho Laboratory)", value=False)
     save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
 
     with gr.Accordion("⚙ Advanced Settings", open=False):
@@ -652,6 +692,15 @@ with gr.Blocks(title="Thermal Experiment Plotter",
                   label="OFF time font size",
                   minimum=1,
                   value=12 )
+        with gr.Row("Above Temperature Time Setting"):
+          above_temp_ref = gr.Number(
+                  label="Above Temperature Reference",
+                  value=-18 )
+          above_time_position = gr.Slider(0, 1, value=0.55, step=0.01, label="Above Temp. Label position")
+          above_time_font_size = gr.Number(
+                  label="Above Temperature time font size",
+                  minimum=1,
+                  value=11 )
 
         labels2_input = gr.Textbox(
       label="Sensor labels 2 (JSON)",
@@ -699,7 +748,11 @@ with gr.Blocks(title="Thermal Experiment Plotter",
             process_mode,
             off_time_position,
             off_time_font_size,
-            off_time_check
+            off_time_check,
+            above_temp_time_check,
+            above_temp_ref,
+            above_time_position,
+            above_time_font_size
         ],
         outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
     )
