@@ -125,7 +125,7 @@ def extract_off_periods(
         start = g.index[0]
         end = g.index[-1]
         dur_min = (end - start).total_seconds() / 60
-        print("dur_min = ",dur_min)
+        #print("dur_min = ",dur_min)
         if dur_min >= min_duration_min:
             off_periods.append({
                 "start": start,
@@ -183,3 +183,130 @@ def plot_off_time_from_raw(
         )
 
 
+def extract_temp_above_periods(
+    df_raw,
+    temp_col,
+    threshold=-18,
+    min_duration_min=1,
+):
+    """
+    Trả về danh sách các khoảng nhiệt độ > threshold
+    từ lúc vượt ngưỡng đến khi hạ xuống lại
+
+    Returns
+    -------
+    list of dict:
+        {start, end, duration_min}
+    """
+
+    df_raw = df_raw.ffill()
+
+    if df_raw.empty:
+        print("❌ Không có dữ liệu")
+        return []
+
+    if temp_col not in df_raw.columns:
+        raise ValueError(f"Không tìm thấy cột nhiệt độ: {temp_col}")
+
+    df = df_raw.copy()
+
+    # ===== ĐIỀU KIỆN NHIỆT ĐỘ =====
+    df["is_above"] = df[temp_col] > threshold
+
+    # ===== TẠO GROUP GIỐNG OFF =====
+    df["grp"] = (df["is_above"] != df["is_above"].shift()).cumsum()
+
+    periods = []
+
+    for _, g in df[df["is_above"]].groupby("grp"):
+        start = g.index[0]
+        end = g.index[-1]
+        dur_min = (end - start).total_seconds() / 60
+
+        if dur_min >= min_duration_min:
+            periods.append({
+                "start": start,
+                "end": end,
+                "duration_min": dur_min
+            })
+
+    return periods
+def plot_temp_above_time_from_raw(
+    ax,
+    temp_periods,
+    df_raw,
+    x_time_type,
+    label_position=0.05,
+    font_size=10,
+    threshold=-18,
+):
+    if not temp_periods:
+        return
+
+    ymin, ymax = ax.get_ylim()
+    y_text = ymin + label_position * (ymax - ymin)
+
+    t0 = df_raw.index[0]
+
+    for p in temp_periods:
+        mid_time = p["start"] + (p["end"] - p["start"]) / 2
+        dur_min = int(round(p["duration_min"]))
+
+        # ===== PHẢI CÙNG HỆ TRỤC X =====
+        if x_time_type == 0:      # Minutes
+            x = (mid_time - t0).total_seconds() / 60
+        elif x_time_type == 1:    # Hours
+            x = (mid_time - t0).total_seconds() / 3600
+        else:                     # DateTime
+            x = mid_time
+
+        h = dur_min // 60
+        m = dur_min % 60
+        time_label = f"{h}h{m:02d}p" if h > 0 else f"{m}p"
+
+        label = f"> {threshold}°C\n{time_label}"
+
+        ax.text(
+            x,
+            y_text,
+            label,
+            ha="center",
+            va="bottom",
+            fontsize=font_size,
+            fontweight="bold",
+            color="darkred",
+            zorder=100,
+            bbox=dict(facecolor="white", alpha=0.75, edgecolor="none"),
+            clip_on=True,
+        )
+
+def add_18line_column(
+    df,
+    col_name: str = "18line",
+    value: float = -18,
+    inplace: bool = False,
+):
+    """
+    Thêm cột đường nhiệt độ cố định (mặc định -18°C)
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+    col_name : str
+        Tên cột (mặc định '18line')
+    value : float
+        Giá trị cố định cho toàn bộ cột (mặc định -18)
+    inplace : bool
+        True  -> sửa trực tiếp df
+        False -> trả về bản copy
+
+    Returns
+    -------
+    pandas.DataFrame
+    """
+
+    if not inplace:
+        df = df.copy()
+
+    df[col_name] = value
+    return df
