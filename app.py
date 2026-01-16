@@ -557,10 +557,14 @@ def run_plot(
             image_paths.append(img)
     zip_path = None
     if image_paths:
-        zip_path = f"{file_stub}_charts.zip"
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-            for img in image_paths:
-                zipf.write(img, arcname=os.path.basename(img))
+        if len(image_paths) == 1:
+            # Chỉ 1 file → trả thẳng PNG
+            zip_path = image_paths[0]
+          else: # nhiều file thì nén tạo 1 file zip
+            zip_path = f"{file_stub}_charts.zip"
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
+                for img in image_paths:
+                    zipf.write(img, arcname=os.path.basename(img))
 
     if image_paths:
         gr.Success(f"Vẽ thành công {len(image_paths)} biểu đồ")
