@@ -560,7 +560,7 @@ def run_plot(
         if len(image_paths) == 1:
             # Chỉ 1 file → trả thẳng PNG
             zip_path = image_paths[0]
-          else: # nhiều file thì nén tạo 1 file zip
+        else: # nhiều file thì nén tạo 1 file zip
             zip_path = f"{file_stub}_charts.zip"
             with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
                 for img in image_paths:
