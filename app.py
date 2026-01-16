@@ -12,9 +12,9 @@ import traceback
 from zoneinfo import ZoneInfo
 import shutil
 
-# !pip install python-pptx
-# from google.colab import userdata
-# BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
+!pip install python-pptx
+from google.colab import userdata
+BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
 
 #BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
@@ -51,6 +51,8 @@ def ve_bieu_do(
     above_time_position,
     above_time_font_size
 ):
+    df= df.ffill() # lấp các ô trống
+
     # df = df.sort_values("datetime")
     # df.set_index("datetime", inplace=True)
     if off_time_mode >=2:
@@ -195,7 +197,7 @@ def ve_bieu_do(
           if "Temperature Channel 1(temperature_chn1)" in df.columns:
               temp_coll= "Temperature Channel 1(temperature_chn1)"
 
-                
+
           df_raw = df.copy()
           temp_periods = extract_temp_above_periods(
               df_raw=df_raw,
@@ -204,7 +206,7 @@ def ve_bieu_do(
               min_duration_min=10,
           )
 
-          plot_temp_above_time_from_raw( 
+          plot_temp_above_time_from_raw(
               ax=ax1,
               temp_periods=temp_periods,
               df_raw=df_raw,
@@ -213,7 +215,7 @@ def ve_bieu_do(
               font_size=above_time_font_size,
               threshold=above_temp_ref
           )
-       
+
     img_path = f"{file_stub}_{mode_label}.png"
     plt.savefig(img_path, dpi=300, bbox_inches="tight")
     plt.close()
@@ -306,7 +308,7 @@ def run_plot(
 
         gr.Info(f"Đang xử lý file CSV thành file EXCEL")
         grouper.run_all()
-        gr.Info(f"Đã xử lý xong. Đang đọc file EXCEL")
+        #gr.Info(f"Đã xử lý xong. Đang đọc file EXCEL")
 
         if not os.path.exists(grouper.output_excel):
           raise gr.Error("Không tạo được file Excel từ CSV")
@@ -518,7 +520,7 @@ def run_plot(
             off_time_mode = 3
     elif off_time_check == False and above_temp_time_check == True and process_mode_value != "Laboratory":
         off_time_mode = 2
-    
+
 
     if plot_mode == "Vẽ Theo ngày (Each day)" or plot_mode == "Vẽ cả hai":
 
