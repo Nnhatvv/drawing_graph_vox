@@ -111,7 +111,7 @@ class CSVExcelGrouper:
         """
         Chuẩn hóa trạng thái chữ -> số
         """
-        door_map = door_map or {"opened": 1, "closed": 0}
+        door_map = door_map or {"opened": 8, "closed": 0}
         switch_map = switch_map or {"on": 1, "off": 0}
 
         df = pd.read_excel(self.output_excel, sheet_name="Group")
