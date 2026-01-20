@@ -63,8 +63,11 @@ def ve_bieu_do(
     df = df.set_index("datetime")
 
 
-    #df_resampled = df_resampled.ffill()
-    df_resampled = df.resample(f"{mean_time}T").mean(numeric_only=True)
+    if mean_time == 0:
+      df_resampled = df
+    else:
+      df_resampled = df.resample(f"{mean_time}T").mean(numeric_only=True)
+    
 
     df_resampled["phút"] = (df_resampled.index - df_resampled.index[0]).total_seconds() / 60
     df_resampled["giờ"] = df_resampled["phút"] / 60
@@ -557,14 +560,14 @@ def run_plot(
             image_paths.append(img)
     zip_path = None
     if image_paths:
-        if len(image_paths) == 1:
+      if len(image_paths) == 1:
             # Chỉ 1 file → trả thẳng PNG
             zip_path = image_paths[0]
-        else: # nhiều file thì nén tạo 1 file zip
-            zip_path = f"{file_stub}_charts.zip"
-            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-                for img in image_paths:
-                    zipf.write(img, arcname=os.path.basename(img))
+      else: # nhiều file thì nén tạo 1 file zip
+        zip_path = f"{file_stub}_charts.zip"
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
+            for img in image_paths:
+                zipf.write(img, arcname=os.path.basename(img))
 
     if image_paths:
         gr.Success(f"Vẽ thành công {len(image_paths)} biểu đồ")
@@ -575,14 +578,6 @@ def run_plot(
     # 3️⃣ POWERPOINT (OPTIONAL)
     # ==========================================================
     ppt_path = None
-
-    # if save_ppt and image_paths:
-    #     prs = Presentation()
-    #     for img in image_paths:
-    #         slide = prs.slides.add_slide(prs.slide_layouts[6])
-    #         slide.shapes.add_picture(img, Inches(0.5), Inches(0.5), width=Inches(9))
-    #     ppt_path = f"{file_stub}.pptx"
-    #     prs.save(ppt_path)
 
     if save_ppt and image_paths:
           ppt_path = images_to_pptx_from_paths(
@@ -606,14 +601,7 @@ def run_plot(
 
 
 # ===================== GRADIO UI =====================
-with gr.Blocks(title="Thermal Experiment Plotter",
-               css="""
-                    .gradio-container {
-                        max-width: 1200px;
-                        margin: auto;
-                    }
-                    """
-    ) as demo:
+with gr.Blocks(title="Thermal Experiment Plotter") as demo:
     gr.Markdown("## 📊 Thermal Experiment Visualization - VOX Cool")
 
     with gr.Row():
@@ -632,7 +620,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",
             value="Datetime"
         )
         mean_time = gr.Number(label="Mean time (Minutes)",
-                              minimum=1,
+                              minimum=0,
                               value=5)
         process_mode = gr.Radio(
         ["Laboratory", "VOX Cool", "VEEVOX"],
@@ -736,7 +724,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",
     run_btn = gr.Button("🚀 Run")
 
     gallery = gr.Gallery(label="Charts",height=700 , columns=1)
-    png_zip = gr.File(label="Download Charts (PNG ZIP)")
+    png_zip = gr.File(label="Download Charts (PNG/ZIP)")
     output_excel_file = gr.File(label="Download Excel")
     ppt_file = gr.File(label="Download PPTX")
     blynk_zip_file = gr.File(label="Download Blynk CSV data")
@@ -773,4 +761,9 @@ with gr.Blocks(title="Thermal Experiment Plotter",
         outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
     )
 
-demo.launch()
+demo.launch(css="""
+                    .gradio-container {
+                        max-width: 1300px;
+                        margin: auto;
+                    }
+                    """)
