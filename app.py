@@ -12,11 +12,11 @@ import traceback
 from zoneinfo import ZoneInfo
 import shutil
 
-# !pip install python-pptx
-# from google.colab import userdata
-# BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
+!pip install python-pptx
+from google.colab import userdata
+BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
 
-BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
+#BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
 from pptx import Presentation
 from pptx.util import Inches, Pt
@@ -25,8 +25,22 @@ from pptx.enum.text import PP_ALIGN
 from csv_excel_grouper import CSVExcelGrouper
 from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw, extract_temp_above_periods, plot_temp_above_time_from_raw,add_18line_column
 from blynk_loader import merge_blynk_pins, merge_into_excel
+from tab_processed_data import build_stats_tab
 # ===================== CORE PLOT FUNCTION =====================
+def clear_files():
 
+    DATA_DIR = os.getcwd()
+    #DATA_DIR = "data"
+    EXTS = (".csv", ".png")
+
+    deleted = 0
+    if os.path.exists(DATA_DIR):
+        for f in os.listdir(DATA_DIR):
+            if f.lower().endswith(EXTS):
+                os.remove(os.path.join(DATA_DIR, f))
+                deleted += 1
+
+    return f"Deleted {deleted} files"
 
 def ve_bieu_do(
     df,
@@ -45,6 +59,7 @@ def ve_bieu_do(
     x2_axis_title,
     file_stub,
     off_time_mode,
+    off_time_value,
     off_time_position,
     off_time_font_size,
     above_temp_ref,
@@ -67,7 +82,7 @@ def ve_bieu_do(
       df_resampled = df
     else:
       df_resampled = df.resample(f"{mean_time}T").mean(numeric_only=True)
-    
+
 
     df_resampled["phút"] = (df_resampled.index - df_resampled.index[0]).total_seconds() / 60
     df_resampled["giờ"] = df_resampled["phút"] / 60
@@ -182,7 +197,7 @@ def ve_bieu_do(
         off_periods = extract_off_periods(
                 df_raw,
                 power_threshold=1,
-                min_duration_min=10,
+                min_duration_min=off_time_value,
             )
         plot_off_time_from_raw(
               ax=ax1,
@@ -197,8 +212,8 @@ def ve_bieu_do(
     if off_time_mode >= 2:
           if "sensor1" in df.columns:
               temp_coll= "sensor1"
-          if "Temperature Channel 1(temperature_chn1)" in df.columns:
-              temp_coll= "Temperature Channel 1(temperature_chn1)"
+          if "Nhiệt độ kho đông(temperature_chn1)" in df.columns:
+              temp_coll= "Nhiệt độ kho đông(temperature_chn1)"
 
 
           df_raw = df.copy()
@@ -246,6 +261,7 @@ def run_plot(
     y_axis_title,
     x2_axis_title,
     process_mode_value,
+    off_time_value,
     off_time_position,
     off_time_font_size,
     off_time_check,
@@ -254,7 +270,7 @@ def run_plot(
     above_time_position,
     above_time_font_size
 ):
-
+    clear_files()
     df = None
     grouper = None
     excel_out_path = None
@@ -273,7 +289,7 @@ def run_plot(
       try:
         COLUMN_GROUPS = {
             "Door": ["Cửa kho đông(magnet_chn2)"],
-            "Temperature": ["Temperature Channel 1(temperature_chn1)"],
+            "Temperature": ["Nhiệt độ kho đông(temperature_chn1)"],
             "Switch": [
                 "s1 - Fan(switch_1)",
                 "s2 - Heater(switch_2)",
@@ -305,7 +321,21 @@ def run_plot(
             output_excel="Combined_Data.xlsx",
             column_groups=COLUMN_GROUPS
         )
-        grouper.run_all()
+       # grouper.run_all()
+              # Chuẩn hóa excel_file
+        # if isinstance(excel_file, list):
+        #     if len(excel_file) == 0:
+        #         raise gr.Error("Chưa chọn file")
+        #     excel_file_single = excel_file[0]
+        # else:
+        #   excel_file_single = excel_file
+        # grouper = CSVExcelGrouper(
+        #     input_excel=excel_file_single,
+        #     output_excel="Combined_Data.xlsx",
+        #     time_col="Time"
+        # )
+
+        # grouper.run_all()
 
 
 
@@ -505,6 +535,7 @@ def run_plot(
             x2_axis_title,
             file_stub,
             off_time_mode,
+            off_time_value,
             off_time_position,
             off_time_font_size,
             above_temp_ref,
@@ -551,6 +582,7 @@ def run_plot(
                 x2_axis_title,
                 file_stub,
                 off_time_mode,
+                off_time_value,
                 off_time_position,
                 off_time_font_size,
                 above_temp_ref,
@@ -601,169 +633,178 @@ def run_plot(
 
 
 # ===================== GRADIO UI =====================
-with gr.Blocks(title="Thermal Experiment Plotter") as demo:
-    gr.Markdown("## 📊 Thermal Experiment Visualization - VOX Cool")
-
-    with gr.Row():
-        #excel_file = gr.File(label="Upload Excel (.xlsx)")
-        excel_file = gr.File(
-          label="Upload data files (.xlsx, .xls, .csv)",
-          file_types=[".xlsx", ".xls", ".csv"],
-          file_count="multiple"
-        )
-        row_start = gr.Number(label="Row start discharging (0 = only charging, 1 = only discharging)", minimum=0,value=0)
-
-    with gr.Row():
-        x_type = gr.Radio(
-            ["Minutes", "Hours", "Datetime"],
-            label="X-axis time format",
-            value="Datetime"
-        )
-        mean_time = gr.Number(label="Mean time (Minutes)",
-                              minimum=0,
-                              value=5)
-        process_mode = gr.Radio(
-        ["Laboratory", "VOX Cool", "VEEVOX"],
-        value="Laboratory",
-        label="Chế độ xử lý dữ liệu"
-    )
-
-    with gr.Row():
-        offset_min = gr.Slider(-50, 50, value=5, label="Offset Temp Min")
-        offset_max = gr.Slider(-50, 50, value=5, label="Offset Temp Max")
-        scale_temp = gr.Slider(1, 20, value=5, step=1, label="Temperature Scale")
-
-    charging_title = gr.Textbox(
-        value="BIỂU ĐỒ THÍ NGHIỆM TREO PIN LẠNH",
-        label="Charging chart title"
-    )
-    discharging_title = gr.Textbox(
-        value="DISCHARGING CHART",
-        label="Discharging chart title"
-    )
-    with gr.Row():
-      plot_mode = gr.Radio(
-        ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai"],
-        value="Vẽ cả file",
-        label="Chế độ vẽ biểu đồ"
-    )
-      label_position = gr.Radio(
-            ["Left", "Right"],
-            label="Label position",
-            value="Left"
-        )
-    labels_input = gr.Textbox(
-      label="Sensor labels (JSON)",
-      lines=10,
-      value="""{
-      "sensor1": "Pin lạnh sát vách",
-      "sensor2": "Pin lạnh sát trần",
-      "sensor3": "Nhiệt độ dàn lạnh",
-      "sensor4": "Nhiệt độ trần kho",
-      "sensor5": "Nhiệt độ giữa kho",
-      "sensor6": "Nhiệt độ quạt",
-      "sensor7": "Nhiệt độ sàn",
-      "sensor8": "Nhiệt độ sàn",
-      "Temperature Channel 1(temperature_chn1)": "Nhiệt độ Kho lạnh",
-      "18line": "Đường tham chiếu -18"
-    }"""
-)
-
-    off_time_check = gr.Checkbox(label="Tính thời gian OFF (Không áp dụng cho Laboratory)", value=True)
-    above_temp_time_check = gr.Checkbox(label="Tính thời gian Nhiệt độ trên ngưỡng (Không áp dụng cho Laboratory)", value=False)
-    save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
-
-    with gr.Accordion("⚙ Advanced Settings", open=False):
-        with gr.Row():
-          x_axis_title = gr.Textbox(
-              value="Default",
-              label="X left axis title"
-          )
-          x2_axis_title = gr.Textbox(
-            value="Power (KW) and Operation status",
-            label="X right axis title"
-          )
-        y_axis_title = gr.Textbox(
-            value="Temperature (°C)",
-            label="Y axis title"
-        )
-        # off_time_position = gr.Number(label="OFF time label position",
-        #                       minimum=0,
-        #                       value=0.25)
-        with gr.Row("OFF Time Setting"):
-          off_time_position = gr.Slider(0, 1, value=0.25, step=0.01, label="OFF time label position")
-          off_time_font_size = gr.Number(
-                  label="OFF time font size",
-                  minimum=1,
-                  value=12 )
-        with gr.Row("Above Temperature Time Setting"):
-          above_temp_ref = gr.Number(
-                  label="Above Temperature Reference",
-                  value=-18 )
-          above_time_position = gr.Slider(0, 1, value=0.54, step=0.01, label="Above Temp. Label position")
-          above_time_font_size = gr.Number(
-                  label="Above Temperature time font size",
-                  minimum=1,
-                  value=11 )
-
-        labels2_input = gr.Textbox(
-      label="Sensor labels 2 (JSON)",
-      lines=10,
-      value="""{
-      "Cửa kho đông(magnet_chn2)":"Cửa kho đông",
-      "power_consumption": "Power Consumption",
-      "Total Power(P)": "Công suất tiêu thụ",
-      "s1 - Fan(switch_1)": "Chu trình chạy quạt",
-      "s2 - Heater(switch_2)": "Chu trình chạy xả đá",
-      "s3 - SV(switch_3)": "Chu trình chạy máy nén",
-      "Daily consumption": "Công suất (KW)",
-      "Compressor": "Chu trình chạy máy nén"
-    }"""
-)
-
-    run_btn = gr.Button("🚀 Run")
-
-    gallery = gr.Gallery(label="Charts",height=700 , columns=1)
-    png_zip = gr.File(label="Download Charts (PNG/ZIP)")
-    output_excel_file = gr.File(label="Download Excel")
-    ppt_file = gr.File(label="Download PPTX")
-    blynk_zip_file = gr.File(label="Download Blynk CSV data")
-
-    run_btn.click(
-        run_plot,
-        inputs=[
-            excel_file,
-            row_start,
-            plot_mode,      # ⭐ thêm
-            x_type,
-            mean_time,
-            label_position,
-            offset_min,
-            offset_max,
-            scale_temp,
-            charging_title,
-            discharging_title,
-            save_ppt,
-            labels_input,
-            labels2_input,
-            x_axis_title,
-            y_axis_title,
-            x2_axis_title,
-            process_mode,
-            off_time_position,
-            off_time_font_size,
-            off_time_check,
-            above_temp_time_check,
-            above_temp_ref,
-            above_time_position,
-            above_time_font_size
-        ],
-        outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
-    )
-
-demo.launch(css="""
-                    .gradio-container {
+with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                         max-width: 1300px;
                         margin: auto;
                     }
-                    """)
+                    """) as demo:
+    gr.Markdown("## 📊 Thermal Experiment Visualization - VOX Cool")
+    with gr.Tabs():
+      # ===== TAB 1 =====
+      with gr.Tab("📊 Plot Thermal Data"):
+        with gr.Row():
+            #excel_file = gr.File(label="Upload Excel (.xlsx)")
+            excel_file = gr.File(
+              label="Upload data files (.xlsx, .xls, .csv)",
+              file_types=[".xlsx", ".xls", ".csv"],
+              file_count="multiple"
+            )
+            row_start = gr.Number(label="Row start discharging (0 = only charging, 1 = only discharging)", minimum=0,value=0)
+
+        with gr.Row():
+            x_type = gr.Radio(
+                ["Minutes", "Hours", "Datetime"],
+                label="X-axis time format",
+                value="Datetime"
+            )
+            mean_time = gr.Number(label="Mean time (Minutes)",
+                                  minimum=0,
+                                  value=5)
+            process_mode = gr.Radio(
+            ["Laboratory", "VOX Cool", "VEEVOX"],
+            value="Laboratory",
+            label="Chế độ xử lý dữ liệu"
+        )
+
+        with gr.Row():
+            offset_min = gr.Slider(-50, 50, value=5, label="Offset Temp Min")
+            offset_max = gr.Slider(-50, 50, value=5, label="Offset Temp Max")
+            scale_temp = gr.Slider(1, 20, value=5, step=1, label="Temperature Scale")
+
+        charging_title = gr.Textbox(
+            value="BIỂU ĐỒ THÍ NGHIỆM TREO PIN LẠNH",
+            label="Charging chart title"
+        )
+        discharging_title = gr.Textbox(
+            value="DISCHARGING CHART",
+            label="Discharging chart title"
+        )
+        with gr.Row():
+          plot_mode = gr.Radio(
+            ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai"],
+            value="Vẽ cả file",
+            label="Chế độ vẽ biểu đồ"
+        )
+          label_position = gr.Radio(
+                ["Left", "Right"],
+                label="Label position",
+                value="Left"
+            )
+        labels_input = gr.Textbox(
+          label="Sensor labels (JSON)",
+          lines=10,
+          value="""{
+          "sensor1": "Pin lạnh sát vách",
+          "sensor2": "Pin lạnh sát trần",
+          "sensor3": "Nhiệt độ dàn lạnh",
+          "sensor4": "Nhiệt độ trần kho",
+          "sensor5": "Nhiệt độ giữa kho",
+          "sensor6": "Nhiệt độ quạt",
+          "sensor7": "Nhiệt độ sàn",
+          "sensor8": "Nhiệt độ sàn",
+          "Nhiệt độ kho đông(temperature_chn1)": "Nhiệt độ Kho lạnh",
+          "18line": "Đường tham chiếu -18"
+        }"""
+    )
+
+        off_time_check = gr.Checkbox(label="Tính thời gian OFF (Không áp dụng cho Laboratory)", value=True)
+        above_temp_time_check = gr.Checkbox(label="Tính thời gian Nhiệt độ trên ngưỡng (Không áp dụng cho Laboratory)", value=False)
+        save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
+
+        with gr.Accordion("⚙ Advanced Settings", open=False):
+            with gr.Row():
+              x_axis_title = gr.Textbox(
+                  value="Default",
+                  label="X left axis title"
+              )
+              x2_axis_title = gr.Textbox(
+                value="Power (KW) and Operation status",
+                label="X right axis title"
+              )
+            y_axis_title = gr.Textbox(
+                value="Temperature (°C)",
+                label="Y axis title"
+            )
+            # off_time_position = gr.Number(label="OFF time label position",
+            #                       minimum=0,
+            #                       value=0.25)
+            with gr.Row("OFF Time Setting"):
+              off_time_value = gr.Number(
+                      label="OFF time value",
+                      minimum=1,
+                      value=30 )
+              off_time_position = gr.Slider(0, 1, value=0.25, step=0.01, label="OFF time label position")
+              off_time_font_size = gr.Number(
+                      label="OFF time font size",
+                      minimum=1,
+                      value=12 )
+            with gr.Row("Above Temperature Time Setting"):
+              above_temp_ref = gr.Number(
+                      label="Above Temperature Reference",
+                      value=-18 )
+              above_time_position = gr.Slider(0, 1, value=0.54, step=0.01, label="Above Temp. Label position")
+              above_time_font_size = gr.Number(
+                      label="Above Temperature time font size",
+                      minimum=1,
+                      value=11 )
+
+            labels2_input = gr.Textbox(
+          label="Sensor labels 2 (JSON)",
+          lines=10,
+          value="""{
+          "Cửa kho đông(magnet_chn2)":"Cửa kho đông",
+          "power_consumption": "Power Consumption",
+          "Total Power(P)": "Công suất tiêu thụ",
+          "s1 - Fan(switch_1)": "Chu trình chạy quạt",
+          "s2 - Heater(switch_2)": "Chu trình chạy xả đá",
+          "s3 - SV(switch_3)": "Chu trình chạy máy nén",
+          "Daily consumption": "Công suất (KW)",
+          "Compressor": "Chu trình chạy máy nén"
+        }"""
+    )
+
+        run_btn = gr.Button("🚀 Run")
+
+        gallery = gr.Gallery(label="Charts",height=700 , columns=1)
+        png_zip = gr.File(label="Download Charts (PNG/ZIP)")
+        output_excel_file = gr.File(label="Download Excel")
+        ppt_file = gr.File(label="Download PPTX")
+        blynk_zip_file = gr.File(label="Download Blynk CSV data")
+
+        run_btn.click(
+            run_plot,
+            inputs=[
+                excel_file,
+                row_start,
+                plot_mode,      # ⭐ thêm
+                x_type,
+                mean_time,
+                label_position,
+                offset_min,
+                offset_max,
+                scale_temp,
+                charging_title,
+                discharging_title,
+                save_ppt,
+                labels_input,
+                labels2_input,
+                x_axis_title,
+                y_axis_title,
+                x2_axis_title,
+                process_mode,
+                off_time_value,
+                off_time_position,
+                off_time_font_size,
+                off_time_check,
+                above_temp_time_check,
+                above_temp_ref,
+                above_time_position,
+                above_time_font_size
+            ],
+            outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
+        )
+      # ===== TAB 2 =====
+      with gr.Tab("📈 Analyst"):
+        build_stats_tab()
+
+demo.launch()
