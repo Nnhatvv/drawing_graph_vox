@@ -1,7 +1,5 @@
 # ui/stats_tab.py
 import gradio as gr
-from IPython import get_ipython
-from IPython.display import display
 import pandas as pd
 import matplotlib.pyplot as plt
 import os
