@@ -370,7 +370,7 @@ def run_plot(
                 df_p = pd.read_csv(
                     excel_file_single.name,
                     encoding="gbk",          # logger Trung Quốc
-                    sep=r"\s+",              # nhiều khoảng trắng
+                    sep="\t",              # nhiều khoảng trắng
                     skiprows=1,              # bỏ dòng mô tả đầu
                     na_values=["N/A"],       # chuyển N/A → NaN
                     engine="python"
