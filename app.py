@@ -406,8 +406,8 @@ def run_plot(
                     for col in df_p.columns
                 })
 
-                # # 6. Xuất Excel sạch
-                # df_p.to_excel("file_da_xu_ly_xong.xlsx", index=False)
+                # 6. Xuất Excel sạch
+                df_p.to_excel("/tmp/file_da_xu_ly_xong.xlsx", index=False)
 
                 # # (Đọc lại)
                 # df = pd.read_excel("/content/file_da_xu_ly_xong.xlsx")
@@ -626,8 +626,10 @@ def run_plot(
       if not os.path.exists(excel_out_path):
           gr.Info("File Excel output chưa được tạo")
           excel_out_path = None
-    # else:
-    #   excel_out_path = None
+    else:
+        excel_out_path = os.path.abspath("/tmp/file_da_xu_ly_xong.xlsx")
+        if not os.path.exists("/tmp/file_da_xu_ly_xong.xlsx"):
+          excel_out_path = None
 
     return image_paths, ppt_path, zip_path, excel_out_path,blynk_zip_file
 
