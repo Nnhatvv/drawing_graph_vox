@@ -101,7 +101,7 @@ def ve_bieu_do(
     elif x_time_type == "Hours":
         x_data = df_resampled["giờ"]
         ax1.set_xlabel("Time (Hours)")
-        ax1.xaxis.set_major_locator(MaxNLocator(nbins=10))
+        ax1.xaxis.set_major_locator(MaxNLocator(nbins=8, integer=True))
 
     else:
         x_data = df_resampled.index
