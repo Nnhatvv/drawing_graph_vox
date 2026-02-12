@@ -1,8 +1,8 @@
 ---
 title: Drawing Graph Vox
 emoji: 👀
-colorFrom: pink
-colorTo: gray
+colorFrom: green
+colorTo: blue
 sdk: gradio
 sdk_version: 6.2.0
 app_file: app.py
