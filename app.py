@@ -766,12 +766,12 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 label="Y axis title"
             )
             with gr.Row("Labels Setting"):
-                labels_graph_size = gr.Number(
-                      label="Labels Graph size",
-                      minimum=1,
-                      value=10 )
                 tilte_graph_size = gr.Number(
                       label="Title Graph size",
+                      minimum=1,
+                      value=16 )
+                labels_graph_size = gr.Number(
+                      label="Labels Graph size",
                       minimum=1,
                       value=10 ) 
                 legend_graph_size = gr.Number(
@@ -854,7 +854,8 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 above_time_position,
                 above_time_font_size,
                 labels_graph_size,
-                tilte_graph_size
+                tilte_graph_size,
+                legend_graph_size
             ],
             outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
         )
