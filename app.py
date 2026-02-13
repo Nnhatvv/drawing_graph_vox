@@ -64,8 +64,13 @@ def ve_bieu_do(
     off_time_font_size,
     above_temp_ref,
     above_time_position,
-    above_time_font_size
-):
+    above_time_font_size,
+    font_param
+    ):
+
+    front_size_label= font_param["labels_graph_size"]  
+    front_size_tilte= font_param["tilte_graph_size"]
+    
     df= df.ffill() # lấp các ô trống
 
     # df = df.sort_values("datetime")
@@ -111,9 +116,10 @@ def ve_bieu_do(
         ax1.xaxis.set_major_locator(mdates.AutoDateLocator())
         plt.setp(ax1.xaxis.get_majorticklabels(), rotation=90)
     if x_axis_title != "Default":
-      ax1.set_xlabel(x_axis_title)
+      ax1.set_xlabel(x_axis_title,labelsize=front_size_label)
     else:
-      ax1.set_xlabel(x_axis_title_default, fontweight='bold')  
+      ax1.set_xlabel(x_axis_title_default, fontweight='bold',labelsize=front_size_label )   
+    
     # -------- Plot sensors --------
 
     plot_sensors = list(labels.keys())
@@ -131,7 +137,7 @@ def ve_bieu_do(
     #     gr.Warning(f"Không tìm thấy dữ liệu cho: {', '.join(sorted(missing))}")
 
 
-    ax1.set_ylabel(y_axis_title, fontweight='bold')
+    ax1.set_ylabel(y_axis_title, fontweight='bold',labelsize=front_size_label)
     ax1.grid(axis="y")
 
     if plot_sensors:
@@ -147,7 +153,7 @@ def ve_bieu_do(
 
       ax1.set_yticks(range(int(start), int(end) + 1, scale_temp))
 
-    ax1.set_title(graph_title, fontweight='bold')
+    ax1.set_title(graph_title, fontweight='bold', labelsize=front_size_tilte)
     if label_position == "Right":
         ax1.legend(loc="upper right", prop={'weight': 'bold'})
     else:
@@ -157,7 +163,7 @@ def ve_bieu_do(
     ax1.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
 
     # làm số vạch chia đậm
-    ax1.tick_params(axis='both', labelsize=12)
+    ax1.tick_params(axis='both',labelsize=front_size_label)
     for labell in ax1.get_xticklabels():
         labell.set_fontweight('bold')
     for labell in ax1.get_yticklabels():
@@ -181,13 +187,8 @@ def ve_bieu_do(
                     color=colors_ax2[i % len(colors_ax2)], linewidth=2.5
                 )
     
-          ax2.set_ylabel(x2_axis_title, fontsize=12,fontweight='bold')
-          # làm số vạch chia đậm
-          ax2.tick_params(axis='both', labelsize=12)
-          for labell in ax2.get_xticklabels():
-                labell.set_fontweight('bold')
-          for labell in ax2.get_yticklabels():
-                labell.set_fontweight('bold')
+          ax2.set_ylabel(x2_axis_title, ,labelsize=front_size_label, fontweight='bold')
+
     
           #from matplotlib.ticker import MaxNLocator
     
@@ -202,7 +203,12 @@ def ve_bieu_do(
           ax2.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
           ax2.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
           
-          ax2.tick_params(axis='both') # bôi đậm trục #, labelsize=12
+          # làm số vạch chia đậm
+          ax2.tick_params(axis='both', labelsize=front_size_label)
+          for labell in ax2.get_xticklabels():
+                labell.set_fontweight('bold')
+          for labell in ax2.get_yticklabels():
+                labell.set_fontweight('bold')
           
     except Exception as e:
       raise gr.Warning(f"Lỗi: {e}")
@@ -287,7 +293,9 @@ def run_plot(
     above_temp_time_check,
     above_temp_ref,
     above_time_position,
-    above_time_font_size
+    above_time_font_size,
+    labels_graph_size,
+    tilte_graph_size
 ):
     clear_files()
     df = None
@@ -527,6 +535,12 @@ def run_plot(
     else:
         df_charging = df.iloc[:row_start_discharging]
 
+    ### xử lý front size
+    font_param = {
+    "title": tilte_graph_size,
+    "label": labels_graph_size
+}
+    
     # ==========================================================
     # 2️⃣ CHỌN CHẾ ĐỘ VẼ
     # ==========================================================
@@ -559,7 +573,8 @@ def run_plot(
             off_time_font_size,
             above_temp_ref,
             above_time_position,
-            above_time_font_size
+            above_time_font_size,
+            font_param
         )
         image_paths.append(img)
     # 👉 VẼ THEO NGÀY (ĐÚNG LOGIC BẠN ĐƯA)
@@ -606,7 +621,8 @@ def run_plot(
                 off_time_font_size,
                 above_temp_ref,
                 above_time_position,
-                above_time_font_size
+                above_time_font_size,
+                font_param
             )
             image_paths.append(img)
     zip_path = None
@@ -746,6 +762,15 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 value="Temperature (°C)",
                 label="Y axis title"
             )
+            with gr.Row("Labels Setting"):
+                labels_graph_size = gr.Number(
+                      label="Labels Graph size",
+                      minimum=1,
+                      value=10 )
+                tilte_graph_size = gr.Number(
+                      label="Title Graph size",
+                      minimum=1,
+                      value=10 )
             # off_time_position = gr.Number(label="OFF time label position",
             #                       minimum=0,
             #                       value=0.25)
@@ -820,7 +845,9 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 above_temp_time_check,
                 above_temp_ref,
                 above_time_position,
-                above_time_font_size
+                above_time_font_size,
+                labels_graph_size,
+                tilte_graph_size
             ],
             outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
         )
