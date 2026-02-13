@@ -68,8 +68,8 @@ def ve_bieu_do(
     font_param
     ):
 
-    front_size_label= font_param["labels_graph_size"]  
-    front_size_tilte= font_param["tilte_graph_size"]
+    front_size_label= font_param["label"]  
+    front_size_tilte= font_param["title"]
     
     df= df.ffill() # lấp các ô trống
 
