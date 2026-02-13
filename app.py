@@ -156,9 +156,9 @@ def ve_bieu_do(
 
     ax1.set_title(graph_title, fontweight='bold',  fontsize=front_size_tilte)
     if label_position == "Right":
-        ax1.legend(loc="upper right", prop={'weight': 'bold', 'size':f'{front_size_legend}'})
+        ax1.legend(loc="upper right", prop={'weight': 'bold', 'size':front_size_legend})
     else:
-        ax1.legend(loc="upper left", prop={'weight': 'bold','size':f'{front_size_legend}'})
+        ax1.legend(loc="upper left", prop={'weight': 'bold','size':front_size_legend})
 
     ax1.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
     ax1.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
