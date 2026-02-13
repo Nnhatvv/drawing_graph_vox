@@ -71,6 +71,7 @@ def ve_bieu_do(
     front_size_label= font_param["label"]  
     front_size_tilte= font_param["title"]
     front_size_legend = font_param["legend"]
+    plot_graph_width_def = font_param["plot_width"]
     
     df= df.ffill() # lấp các ô trống
 
@@ -131,7 +132,7 @@ def ve_bieu_do(
             df_resampled[sensor],
             label=labels[sensor],
             color=f"C{i}", 
-            linewidth=2.5
+            linewidth=plot_graph_width_def
         )
     # missing = set(labels.keys()) - set(df_resampled.columns)
     # if missing:
@@ -297,7 +298,8 @@ def run_plot(
     above_time_font_size,
     labels_graph_size,
     tilte_graph_size,
-    legend_graph_size
+    legend_graph_size,
+    plot_graph_width
 ):
     clear_files()
     df = None
@@ -541,7 +543,8 @@ def run_plot(
     font_param = {
     "title": tilte_graph_size,
     "label": labels_graph_size,
-    "legend": legend_graph_size
+    "legend": legend_graph_size,
+    "plot_width": plot_graph_width
 }
     
     # ==========================================================
@@ -707,7 +710,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
         )
 
         with gr.Row():
-            offset_min = gr.Slider(-50, 50, value=5, label="Offset Temp Min")
+            offset_min = gr.Slider(-50, 50, value=0, label="Offset Temp Min")
             offset_max = gr.Slider(-50, 50, value=5, label="Offset Temp Max")
             scale_temp = gr.Slider(1, 20, value=5, step=1, label="Temperature Scale")
 
@@ -773,11 +776,15 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 labels_graph_size = gr.Number(
                       label="Labels Graph size",
                       minimum=1,
-                      value=10 ) 
+                      value=12 ) 
                 legend_graph_size = gr.Number(
                       label="Legend Graph size",
                       minimum=1,
-                      value=10 ) 
+                      value=12 ) 
+                plot_graph_width = gr.Number(
+                      label="Plot Graph width",
+                      minimum=1,
+                      value=2.5 )
             # off_time_position = gr.Number(label="OFF time label position",
             #                       minimum=0,
             #                       value=0.25)
@@ -855,7 +862,8 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 above_time_font_size,
                 labels_graph_size,
                 tilte_graph_size,
-                legend_graph_size
+                legend_graph_size,
+                plot_graph_width
             ],
             outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
         )
