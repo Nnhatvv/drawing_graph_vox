@@ -103,22 +103,22 @@ def ve_bieu_do(
     x_axis_title_default = ""
     if x_time_type == "Minutes":
         x_data = df_resampled["phút"]
-        x_axis_title_default ="Time (Minutes)"
+        x_axis_title_default ="Thời gian (Phút)" # Time (Minutes)
         ax1.xaxis.set_major_locator(MaxNLocator(nbins=8, integer=True))
 
     elif x_time_type == "Hours":
         x_data = df_resampled["giờ"]
-        x_axis_title_default ="Time (Hours)"
+        x_axis_title_default ="Thời gian (Giờ)"  # Time (Hours)
         ax1.xaxis.set_major_locator(MaxNLocator(nbins=8, integer=True))
 
     else:
         x_data = df_resampled.index
-        x_axis_title_default ="DateTime"
+        x_axis_title_default ="Thời gian" # Datetime
         ax1.xaxis.set_major_formatter(mdates.DateFormatter('%Hh %d-%m'))
         ax1.xaxis.set_major_locator(mdates.AutoDateLocator())
         plt.setp(ax1.xaxis.get_majorticklabels(), rotation=90)
     if x_axis_title != "Default":
-      ax1.set_xlabel(x_axis_title, fontsize=front_size_label)
+      ax1.set_xlabel(x_axis_title, fontweight='bold', fontsize=front_size_label)
     else:
       ax1.set_xlabel(x_axis_title_default, fontweight='bold', fontsize=front_size_label )   
     
@@ -765,7 +765,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 label="X right axis title"
               )
             y_axis_title = gr.Textbox(
-                value="Temperature (°C)",
+                value="Nhiệt độ (°C)", # Temperature (°C)
                 label="Y axis title"
             )
             with gr.Row("Labels Setting"):
