@@ -93,24 +93,27 @@ def ve_bieu_do(
     duration_hours = df_resampled["giờ"].iloc[-1]
 
     # -------- X axis --------
+    x_axis_title_default = ""
     if x_time_type == "Minutes":
         x_data = df_resampled["phút"]
-        ax1.set_xlabel("Time (Minutes)")
+        x_axis_title_default ="Time (Minutes)"
         ax1.xaxis.set_major_locator(MaxNLocator(nbins=8, integer=True))
 
     elif x_time_type == "Hours":
         x_data = df_resampled["giờ"]
-        ax1.set_xlabel("Time (Hours)")
+        x_axis_title_default ="Time (Hours)"
         ax1.xaxis.set_major_locator(MaxNLocator(nbins=8, integer=True))
 
     else:
         x_data = df_resampled.index
-        ax1.set_xlabel("DateTime")
+        x_axis_title_default ="DateTime"
         ax1.xaxis.set_major_formatter(mdates.DateFormatter('%Hh %d-%m'))
         ax1.xaxis.set_major_locator(mdates.AutoDateLocator())
         plt.setp(ax1.xaxis.get_majorticklabels(), rotation=90)
     if x_axis_title != "Default":
       ax1.set_xlabel(x_axis_title)
+    else:
+      ax1.set_xlabel(x_axis_title_default, fontweight='bold')  
     # -------- Plot sensors --------
 
     plot_sensors = list(labels.keys())
@@ -120,14 +123,15 @@ def ve_bieu_do(
             x_data,
             df_resampled[sensor],
             label=labels[sensor],
-            color=f"C{i}"
+            color=f"C{i}", 
+            linewidth=2.5
         )
     # missing = set(labels.keys()) - set(df_resampled.columns)
     # if missing:
     #     gr.Warning(f"Không tìm thấy dữ liệu cho: {', '.join(sorted(missing))}")
 
 
-    ax1.set_ylabel(y_axis_title)
+    ax1.set_ylabel(y_axis_title, fontweight='bold')
     ax1.grid(axis="y")
 
     if plot_sensors:
@@ -143,11 +147,11 @@ def ve_bieu_do(
 
       ax1.set_yticks(range(int(start), int(end) + 1, scale_temp))
 
-    ax1.set_title(graph_title)
+    ax1.set_title(graph_title, fontweight='bold')
     if label_position == "Right":
-        ax1.legend(loc="upper right",fontweight='bold')
+        ax1.legend(loc="upper right", prop={'weight': 'bold'})
     else:
-        ax1.legend(loc="upper left",fontweight='bold')
+        ax1.legend(loc="upper left", prop={'weight': 'bold'})
 
     ax1.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
     ax1.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
@@ -181,7 +185,7 @@ def ve_bieu_do(
           # Gộp legend
           lines_1, labels_1 = ax1.get_legend_handles_labels()
           lines_2, labels_2 = ax2.get_legend_handles_labels()
-          ax2.legend(lines_1 + lines_2, labels_1 + labels_2, loc='upper left',fontweight='bold')
+          ax2.legend(lines_1 + lines_2, labels_1 + labels_2, loc='upper left', prop={'weight': 'bold'})
 
           ax2.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
           ax2.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
