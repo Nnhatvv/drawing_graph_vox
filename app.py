@@ -70,6 +70,7 @@ def ve_bieu_do(
 
     front_size_label= font_param["label"]  
     front_size_tilte= font_param["title"]
+    front_size_legend = font_param["legend"]
     
     df= df.ffill() # lấp các ô trống
 
@@ -116,9 +117,9 @@ def ve_bieu_do(
         ax1.xaxis.set_major_locator(mdates.AutoDateLocator())
         plt.setp(ax1.xaxis.get_majorticklabels(), rotation=90)
     if x_axis_title != "Default":
-      ax1.set_xlabel(x_axis_title,labelsize=front_size_label)
+      ax1.set_xlabel(x_axis_title, fontsize=front_size_label)
     else:
-      ax1.set_xlabel(x_axis_title_default, fontweight='bold',labelsize=front_size_label )   
+      ax1.set_xlabel(x_axis_title_default, fontweight='bold', fontsize=front_size_label )   
     
     # -------- Plot sensors --------
 
@@ -137,7 +138,7 @@ def ve_bieu_do(
     #     gr.Warning(f"Không tìm thấy dữ liệu cho: {', '.join(sorted(missing))}")
 
 
-    ax1.set_ylabel(y_axis_title, fontweight='bold',labelsize=front_size_label)
+    ax1.set_ylabel(y_axis_title, fontweight='bold', fontsize=front_size_label)
     ax1.grid(axis="y")
 
     if plot_sensors:
@@ -153,11 +154,11 @@ def ve_bieu_do(
 
       ax1.set_yticks(range(int(start), int(end) + 1, scale_temp))
 
-    ax1.set_title(graph_title, fontweight='bold', labelsize=front_size_tilte)
+    ax1.set_title(graph_title, fontweight='bold',  fontsize=front_size_tilte)
     if label_position == "Right":
-        ax1.legend(loc="upper right", prop={'weight': 'bold'})
+        ax1.legend(loc="upper right", prop={'weight': 'bold', 'size':f'{front_size_legend}'})
     else:
-        ax1.legend(loc="upper left", prop={'weight': 'bold'})
+        ax1.legend(loc="upper left", prop={'weight': 'bold','size':f'{front_size_legend}'})
 
     ax1.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
     ax1.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
@@ -187,7 +188,7 @@ def ve_bieu_do(
                     color=colors_ax2[i % len(colors_ax2)], linewidth=2.5
                 )
     
-          ax2.set_ylabel(x2_axis_title, labelsize=front_size_label, fontweight='bold')
+          ax2.set_ylabel(x2_axis_title,  fontsize=front_size_label, fontweight='bold')
 
     
           #from matplotlib.ticker import MaxNLocator
@@ -295,7 +296,8 @@ def run_plot(
     above_time_position,
     above_time_font_size,
     labels_graph_size,
-    tilte_graph_size
+    tilte_graph_size,
+    legend_graph_size
 ):
     clear_files()
     df = None
@@ -538,7 +540,8 @@ def run_plot(
     ### xử lý front size
     font_param = {
     "title": tilte_graph_size,
-    "label": labels_graph_size
+    "label": labels_graph_size,
+    "legend": legend_graph_size
 }
     
     # ==========================================================
@@ -770,7 +773,11 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 tilte_graph_size = gr.Number(
                       label="Title Graph size",
                       minimum=1,
-                      value=10 )
+                      value=10 ) 
+                legend_graph_size = gr.Number(
+                      label="Legend Graph size",
+                      minimum=1,
+                      value=10 ) 
             # off_time_position = gr.Number(label="OFF time label position",
             #                       minimum=0,
             #                       value=0.25)
