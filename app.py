@@ -72,6 +72,7 @@ def ve_bieu_do(
     front_size_tilte= font_param["title"]
     front_size_legend = font_param["legend"]
     plot_graph_width_def = font_param["plot_width"]
+    fontweight_def= font_param["fontweight"]
     
     df= df.ffill() # lấp các ô trống
 
@@ -118,9 +119,9 @@ def ve_bieu_do(
         ax1.xaxis.set_major_locator(mdates.AutoDateLocator())
         plt.setp(ax1.xaxis.get_majorticklabels(), rotation=90)
     if x_axis_title != "Default":
-      ax1.set_xlabel(x_axis_title, fontweight='bold', fontsize=front_size_label)
+      ax1.set_xlabel(x_axis_title, fontweight=fontweight_def, fontsize=front_size_label)
     else:
-      ax1.set_xlabel(x_axis_title_default, fontweight='bold', fontsize=front_size_label )   
+      ax1.set_xlabel(x_axis_title_default, fontweight=fontweight_def, fontsize=front_size_label )   
     
     # -------- Plot sensors --------
 
@@ -139,7 +140,7 @@ def ve_bieu_do(
     #     gr.Warning(f"Không tìm thấy dữ liệu cho: {', '.join(sorted(missing))}")
 
 
-    ax1.set_ylabel(y_axis_title, fontweight='bold', fontsize=front_size_label)
+    ax1.set_ylabel(y_axis_title, fontweight=fontweight_def, fontsize=front_size_label)
     ax1.grid(axis="y")
 
     if plot_sensors:
@@ -155,11 +156,11 @@ def ve_bieu_do(
 
       ax1.set_yticks(range(int(start), int(end) + 1, scale_temp))
 
-    ax1.set_title(graph_title, fontweight='bold',  fontsize=front_size_tilte)
+    ax1.set_title(graph_title, fontweight=fontweight_def,  fontsize=front_size_tilte)
     if label_position == "Right":
-        ax1.legend(loc="upper right", prop={'weight': 'bold', 'size':front_size_legend})
+        ax1.legend(loc="upper right", prop={'weight': fontweight_def, 'size':front_size_legend})
     else:
-        ax1.legend(loc="upper left", prop={'weight': 'bold','size':front_size_legend})
+        ax1.legend(loc="upper left", prop={'weight': fontweight_def,'size':front_size_legend})
 
     ax1.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
     ax1.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
@@ -167,9 +168,9 @@ def ve_bieu_do(
     # làm số vạch chia đậm
     ax1.tick_params(axis='both',labelsize=front_size_label)
     for labell in ax1.get_xticklabels():
-        labell.set_fontweight('bold')
+        labell.set_fontweight(fontweight_def)
     for labell in ax1.get_yticklabels():
-        labell.set_fontweight('bold')
+        labell.set_fontweight(fontweight_def)
     
     energy_cols = [
     col for col in labels2.keys()
@@ -189,7 +190,7 @@ def ve_bieu_do(
                     color=colors_ax2[i % len(colors_ax2)], linewidth=2.5
                 )
     
-          ax2.set_ylabel(x2_axis_title,  fontsize=front_size_label, fontweight='bold')
+          ax2.set_ylabel(x2_axis_title,  fontsize=front_size_label, fontweight=fontweight_def)
 
     
           #from matplotlib.ticker import MaxNLocator
@@ -200,7 +201,7 @@ def ve_bieu_do(
           # Gộp legend
           lines_1, labels_1 = ax1.get_legend_handles_labels()
           lines_2, labels_2 = ax2.get_legend_handles_labels()
-          ax2.legend(lines_1 + lines_2, labels_1 + labels_2, loc='upper left', prop={'weight': 'bold'})
+          ax2.legend(lines_1 + lines_2, labels_1 + labels_2, loc='upper left', prop={'weight': fontweight_def})
     
           ax2.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
           ax2.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
@@ -208,9 +209,9 @@ def ve_bieu_do(
           # làm số vạch chia đậm
           ax2.tick_params(axis='both', labelsize=front_size_label)
           for labell in ax2.get_xticklabels():
-                labell.set_fontweight('bold')
+                labell.set_fontweight(fontweight_def)
           for labell in ax2.get_yticklabels():
-                labell.set_fontweight('bold')
+                labell.set_fontweight(fontweight_def)
           
     except Exception as e:
       raise gr.Warning(f"Lỗi: {e}")
@@ -299,7 +300,8 @@ def run_plot(
     labels_graph_size,
     tilte_graph_size,
     legend_graph_size,
-    plot_graph_width
+    plot_graph_width,
+    fontweight
 ):
     clear_files()
     df = None
@@ -544,7 +546,8 @@ def run_plot(
     "title": tilte_graph_size,
     "label": labels_graph_size,
     "legend": legend_graph_size,
-    "plot_width": plot_graph_width
+    "plot_width": plot_graph_width,
+    "fontweight":   fontweight
 }
     
     # ==========================================================
@@ -785,6 +788,11 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                       label="Plot Graph width",
                       minimum=1,
                       value=2.5 )
+                fontweight = gr.Radio(
+                ["bold", "normal"],
+                label="Fontweight",
+                value="normal"
+            )
             # off_time_position = gr.Number(label="OFF time label position",
             #                       minimum=0,
             #                       value=0.25)
@@ -863,7 +871,8 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 labels_graph_size,
                 tilte_graph_size,
                 legend_graph_size,
-                plot_graph_width
+                plot_graph_width,
+                fontweight
             ],
             outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
         )
