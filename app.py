@@ -187,7 +187,7 @@ def ve_bieu_do(
                     color=colors_ax2[i % len(colors_ax2)], linewidth=2.5
                 )
     
-          ax2.set_ylabel(x2_axis_title, ,labelsize=front_size_label, fontweight='bold')
+          ax2.set_ylabel(x2_axis_title, labelsize=front_size_label, fontweight='bold')
 
     
           #from matplotlib.ticker import MaxNLocator
