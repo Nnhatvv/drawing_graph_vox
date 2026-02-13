@@ -145,9 +145,9 @@ def ve_bieu_do(
 
     ax1.set_title(graph_title)
     if label_position == "Right":
-        ax1.legend(loc="upper right")
+        ax1.legend(loc="upper right",fontweight='bold')
     else:
-        ax1.legend(loc="upper left")
+        ax1.legend(loc="upper left",fontweight='bold')
 
     ax1.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
     ax1.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
@@ -167,10 +167,10 @@ def ve_bieu_do(
                     x_data,
                     df_resampled[col],
                     label=labels2[col],
-                    color=colors_ax2[i % len(colors_ax2)]
+                    color=colors_ax2[i % len(colors_ax2)], linewidth=2.5
                 )
 
-          ax2.set_ylabel(x2_axis_title, fontsize=12)
+          ax2.set_ylabel(x2_axis_title, fontsize=12,fontweight='bold')
           ax2.tick_params(axis='y', color='orange')
 
           #from matplotlib.ticker import MaxNLocator
@@ -181,7 +181,7 @@ def ve_bieu_do(
           # Gộp legend
           lines_1, labels_1 = ax1.get_legend_handles_labels()
           lines_2, labels_2 = ax2.get_legend_handles_labels()
-          ax2.legend(lines_1 + lines_2, labels_1 + labels_2, loc='upper left')
+          ax2.legend(lines_1 + lines_2, labels_1 + labels_2, loc='upper left',fontweight='bold')
 
           ax2.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
           ax2.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
