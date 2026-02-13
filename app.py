@@ -156,7 +156,12 @@ def ve_bieu_do(
     ax1.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
     ax1.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
 
-    ax1.tick_params(axis='both') # bôi đậm trục #, labelsize=12
+    # làm số vạch chia đậm
+    ax1.tick_params(axis='both', labelsize=12)
+    for labell in ax1.get_xticklabels():
+        labell.set_fontweight('bold')
+    for labell in ax1.get_yticklabels():
+        labell.set_fontweight('bold')
     
     energy_cols = [
     col for col in labels2.keys()
@@ -165,9 +170,9 @@ def ve_bieu_do(
     try:
       if energy_cols:
           ax2 = ax1.twinx()
-
+    
           colors_ax2 = plt.cm.Dark2.colors  # 8 màu đậm, khác tab10
-
+    
           for i, col in enumerate(energy_cols):
                 ax2.plot(
                     x_data,
@@ -175,20 +180,25 @@ def ve_bieu_do(
                     label=labels2[col],
                     color=colors_ax2[i % len(colors_ax2)], linewidth=2.5
                 )
-
+    
           ax2.set_ylabel(x2_axis_title, fontsize=12,fontweight='bold')
-          ax2.tick_params(axis='y', color='orange')
-
+          # làm số vạch chia đậm
+          ax2.tick_params(axis='both', labelsize=12)
+          for labell in ax2.get_xticklabels():
+                labell.set_fontweight('bold')
+          for labell in ax2.get_yticklabels():
+                labell.set_fontweight('bold')
+    
           #from matplotlib.ticker import MaxNLocator
-
+    
           ax2.set_ylim(0 , 25)
           ax2.yaxis.set_major_locator(MaxNLocator(nbins='auto', prune=None, steps=[1, 2, 5, 10]))
-
+    
           # Gộp legend
           lines_1, labels_1 = ax1.get_legend_handles_labels()
           lines_2, labels_2 = ax2.get_legend_handles_labels()
           ax2.legend(lines_1 + lines_2, labels_1 + labels_2, loc='upper left', prop={'weight': 'bold'})
-
+    
           ax2.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
           ax2.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
           
