@@ -156,6 +156,8 @@ def ve_bieu_do(
     ax1.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
     ax1.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
 
+    ax1.tick_params(axis='both') # bôi đậm trục #, labelsize=12
+    
     energy_cols = [
     col for col in labels2.keys()
     if col in df_resampled.columns
@@ -189,6 +191,9 @@ def ve_bieu_do(
 
           ax2.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
           ax2.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
+          
+          ax2.tick_params(axis='both') # bôi đậm trục #, labelsize=12
+          
     except Exception as e:
       raise gr.Warning(f"Lỗi: {e}")
 
