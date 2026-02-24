@@ -122,7 +122,7 @@ def ve_bieu_do(
       ax1.set_xlabel(x_axis_title, fontweight=fontweight_def, fontsize=front_size_label)
     else:
       ax1.set_xlabel(x_axis_title_default, fontweight=fontweight_def, fontsize=front_size_label )   
-    
+
     # -------- Plot sensors --------
 
     plot_sensors = list(labels.keys())
@@ -157,10 +157,6 @@ def ve_bieu_do(
       ax1.set_yticks(range(int(start), int(end) + 1, scale_temp))
 
     ax1.set_title(graph_title, fontweight=fontweight_def,  fontsize=front_size_tilte)
-    if label_position == "Right":
-        ax1.legend(loc="upper right", prop={'weight': fontweight_def, 'size':front_size_legend})
-    else:
-        ax1.legend(loc="upper left", prop={'weight': fontweight_def,'size':front_size_legend})
 
     ax1.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
     ax1.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
@@ -201,7 +197,7 @@ def ve_bieu_do(
           # Gộp legend
           lines_1, labels_1 = ax1.get_legend_handles_labels()
           lines_2, labels_2 = ax2.get_legend_handles_labels()
-          ax2.legend(lines_1 + lines_2, labels_1 + labels_2, loc='upper left', prop={'weight': fontweight_def})
+          ax2.legend(lines_1 + lines_2, labels_1 + labels_2, loc=label_position, prop={'weight': fontweight_def})
     
           ax2.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
           ax2.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
@@ -212,7 +208,10 @@ def ve_bieu_do(
                 labell.set_fontweight(fontweight_def)
           for labell in ax2.get_yticklabels():
                 labell.set_fontweight(fontweight_def)
-          
+      else:
+            ax1.legend(loc=label_position, prop={'weight': fontweight_def, 'size':front_size_legend})
+
+                
     except Exception as e:
       raise gr.Warning(f"Lỗi: {e}")
 
@@ -732,9 +731,9 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
             label="Chế độ vẽ biểu đồ"
         )
           label_position = gr.Radio(
-                ["Left", "Right"],
+                ["upper left", "upper right"],
                 label="Label position",
-                value="Left"
+                value="upper left"
             )
         labels_input = gr.Textbox(
           label="Sensor labels (JSON)",
