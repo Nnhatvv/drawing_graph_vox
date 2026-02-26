@@ -13,11 +13,11 @@ from zoneinfo import ZoneInfo
 import shutil
 import hashlib
 
-!pip install python-pptx
-from google.colab import userdata
-BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
+# !pip install python-pptx
+# from google.colab import userdata
+# BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
 
-#BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
+BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
 from pptx import Presentation
 from pptx.util import Inches, Pt
