@@ -23,7 +23,7 @@ from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
 
 from csv_excel_grouper import CSVExcelGrouper
-from generator3 import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw, extract_temp_above_periods, plot_temp_above_time_from_raw,add_18line_column,draw_ex
+from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw, extract_temp_above_periods, plot_temp_above_time_from_raw,add_18line_column,draw_ex
 from blynk_loader import merge_blynk_pins, merge_into_excel
 from tab_processed_data import build_stats_tab
 # ===================== CORE PLOT FUNCTION =====================
