@@ -6,6 +6,7 @@ from pptx.enum.text import PP_ALIGN
 from PIL import Image
 import pandas as pd
 
+
 def images_to_pptx_from_paths(
     image_paths,
     output_path,
@@ -310,3 +311,31 @@ def add_18line_column(
 
     df[col_name] = value
     return df
+
+
+def draw_ex(ax, file_path,drawer_text):
+    from datetime import datetime, timezone, timedelta
+    import socket
+    import getpass
+      # Điền ngày tháng
+  # Ngày hiện tại
+  # === Thêm ngày & tên file ngay trên biểu đồ ===
+
+    # Tạo timezone GMT+7
+    tz = timezone(timedelta(hours=7))
+    # Lấy thời gian hiện tại theo GMT+7
+    today = datetime.now(tz).strftime("%d/%m/%Y %H:%M:%S")
+    basename = os.path.basename(file_path)
+    #ax = plt.gca()
+    # Ngày ở góc trái dưới
+    ax.text(-0.15, -0.20, today, transform=ax.transAxes,
+            ha='left', va='bottom', fontsize=9, fontweight='bold')
+    # Tên file ở góc phải trên
+    ax.text(1.15, 1.19, basename, transform=ax.transAxes,
+            ha='right', va='top', fontsize=9, fontweight='bold')
+    # Tên người thực hiện
+    ax.text(1.15, -0.20, f"Người thực hiện: {drawer_text}",
+    transform=ax.transAxes,
+    ha='right', va='bottom',
+    fontsize=9, fontweight='bold',
+    bbox=dict(boxstyle="round,pad=0.2", edgecolor='none', facecolor='white', alpha=0.6))
