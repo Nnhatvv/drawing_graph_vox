@@ -28,6 +28,22 @@ from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_ti
 from blynk_loader import merge_blynk_pins, merge_into_excel
 from tab_processed_data import build_stats_tab
 # ===================== CORE PLOT FUNCTION =====================
+#base value
+process_mode_lab="Laboratory"
+x_type_lab="Hours"
+show_executor_lab=True
+labels_input_lab="""{
+        "sensor1": "Mẫu 1",
+        "sensor2": "Mẫu 2",
+        "sensor3": "Mẫu 3",
+        "sensor4": "Mẫu 4",
+        "sensor5": "Mẫu 5",
+        "sensor6": "Mẫu 6",
+        "sensor7": "Mẫu 7",
+        "sensor8": "Mẫu 8"
+        }"""
+
+
 def clear_files():
 
     DATA_DIR = os.getcwd()
@@ -137,31 +153,49 @@ def ve_bieu_do(
 
     
 
+#     LINESTYLES = [
+#     "-",        # liền
+#     "--",       # đứt
+#     "-.",       # gạch chấm
+#     ":",        # chấm
+#     (0, (5, 2)),          # dash custom
+#     (0, (3, 1, 1, 1)),   # dash-dot custom
+#     (0, (1, 1)),         # dotted dense
+#     (0, (5, 5, 1, 5)) #,    # long dash dot,
+#    # "o", "s", "^", "v", "D", "x", "*", "+"
+# ]
     LINESTYLES = [
-    "-",        # liền
-    "--",       # đứt
-    "-.",       # gạch chấm
-    ":",        # chấm
-    (0, (5, 2)),          # dash custom
-    (0, (3, 1, 1, 1)),   # dash-dot custom
-    (0, (1, 1)),         # dotted dense
-    (0, (5, 5, 1, 5)) #,    # long dash dot,
-   # "o", "s", "^", "v", "D", "x", "*", "+"
-]
+          "-",        # liền
+          "--",       # đứt
+          "-.",       # gạch chấm
+          ":",        # chấm
+          "--",                      #(0, (5, 2)),          # dash custom
+          "-",                  #(0, (3, 1, 1, 1)),   # dash-dot custom
+          "-"                        #(0, (1, 1)),         # dotted dense
+          "-"          #(0, (5, 5, 1, 5)) #,    # long dash dot,
+        # "o", "s", "^", "v", "D", "x", "*", "+"
+    ]
 
-    # def style_by_name(name: str):
-    #     h = int(hashlib.md5(name.encode()).hexdigest(), 16)
-    #     return LINESTYLES[h % len(LINESTYLES)]
     try:
-      for i, sensor in enumerate(plot_sensors):
-          ax1.plot(
-              x_data,
-              df_resampled[sensor],
-              label=labels.get(sensor, sensor),
-              color=f"C{i}",
-              linestyle=LINESTYLES[i % len(LINESTYLES)],
-              linewidth=plot_graph_width_def
-          )
+      if font_param["line_style"] == True:
+        for i, sensor in enumerate(plot_sensors):
+            ax1.plot(
+                x_data,
+                df_resampled[sensor],
+                label=labels.get(sensor, sensor),
+                color=f"C{i}",
+                linestyle=LINESTYLES[i % len(LINESTYLES)],
+                linewidth=plot_graph_width_def
+            )
+      else:
+        for i, sensor in enumerate(plot_sensors):
+            ax1.plot(
+                x_data,
+                df_resampled[sensor],
+                label=labels.get(sensor, sensor),
+                color=f"C{i}",
+                linewidth=plot_graph_width_def
+            )
     except Exception as e:
       raise gr.Error(f"Lỗi style: {e}")
 
@@ -337,7 +371,8 @@ def run_plot(
     plot_graph_width,
     fontweight,
     executor_name,
-    show_executor
+    show_executor,
+    line_style
 ):
     clear_files()
     df = None
@@ -585,7 +620,8 @@ def run_plot(
     "plot_width": plot_graph_width,
     "fontweight":   fontweight,
     "executor_name":executor_name,
-    "show_executor":  show_executor
+    "show_executor":  show_executor,
+    "line_style": line_style
 }
 
     # ==========================================================
@@ -799,6 +835,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
         above_temp_time_check = gr.Checkbox(label="Tính thời gian Nhiệt độ trên ngưỡng (Không áp dụng cho Laboratory)", value=False)
         save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
         show_executor = gr.Checkbox(label="Hiển thị người thực hiện", value=False)
+        line_style = gr.Checkbox(label="Line style", value=False)
 
         with gr.Accordion("⚙ Advanced Settings", open=False):
             with gr.Row():
@@ -917,7 +954,8 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 plot_graph_width,
                 fontweight,
                 executor_name,
-                show_executor
+                show_executor,
+                line_style
             ],
             outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
         )
