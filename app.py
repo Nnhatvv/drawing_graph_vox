@@ -23,7 +23,7 @@ from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
 
 from csv_excel_grouper import CSVExcelGrouper
-from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw, extract_temp_above_periods, plot_temp_above_time_from_raw,add_18line_column
+from generator3 import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw, extract_temp_above_periods, plot_temp_above_time_from_raw,add_18line_column,draw_ex
 from blynk_loader import merge_blynk_pins, merge_into_excel
 from tab_processed_data import build_stats_tab
 # ===================== CORE PLOT FUNCTION =====================
@@ -68,12 +68,12 @@ def ve_bieu_do(
     font_param
     ):
 
-    front_size_label= font_param["label"]  
+    front_size_label= font_param["label"]
     front_size_tilte= font_param["title"]
     front_size_legend = font_param["legend"]
     plot_graph_width_def = font_param["plot_width"]
     fontweight_def= font_param["fontweight"]
-    
+
     df= df.ffill() # lấp các ô trống
 
     # df = df.sort_values("datetime")
@@ -121,7 +121,7 @@ def ve_bieu_do(
     if x_axis_title != "Default":
       ax1.set_xlabel(x_axis_title, fontweight=fontweight_def, fontsize=front_size_label)
     else:
-      ax1.set_xlabel(x_axis_title_default, fontweight=fontweight_def, fontsize=front_size_label )   
+      ax1.set_xlabel(x_axis_title_default, fontweight=fontweight_def, fontsize=front_size_label )
 
     # -------- Plot sensors --------
 
@@ -132,7 +132,7 @@ def ve_bieu_do(
             x_data,
             df_resampled[sensor],
             label=labels[sensor],
-            color=f"C{i}", 
+            color=f"C{i}",
             linewidth=plot_graph_width_def
         )
     # missing = set(labels.keys()) - set(df_resampled.columns)
@@ -167,7 +167,7 @@ def ve_bieu_do(
         labell.set_fontweight(fontweight_def)
     for labell in ax1.get_yticklabels():
         labell.set_fontweight(fontweight_def)
-    
+
     energy_cols = [
     col for col in labels2.keys()
     if col in df_resampled.columns
@@ -175,9 +175,9 @@ def ve_bieu_do(
     try:
       if energy_cols:
           ax2 = ax1.twinx()
-    
+
           colors_ax2 = plt.cm.Dark2.colors  # 8 màu đậm, khác tab10
-    
+
           for i, col in enumerate(energy_cols):
                 ax2.plot(
                     x_data,
@@ -185,23 +185,23 @@ def ve_bieu_do(
                     label=labels2[col],
                     color=colors_ax2[i % len(colors_ax2)], linewidth=2.5
                 )
-    
+
           ax2.set_ylabel(x2_axis_title,  fontsize=front_size_label, fontweight=fontweight_def)
 
-    
+
           #from matplotlib.ticker import MaxNLocator
-    
+
           ax2.set_ylim(0 , 25)
           ax2.yaxis.set_major_locator(MaxNLocator(nbins='auto', prune=None, steps=[1, 2, 5, 10]))
-    
+
           # Gộp legend
           lines_1, labels_1 = ax1.get_legend_handles_labels()
           lines_2, labels_2 = ax2.get_legend_handles_labels()
           ax2.legend(lines_1 + lines_2, labels_1 + labels_2, loc=label_position, prop={'weight': fontweight_def})
-    
+
           ax2.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
           ax2.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
-          
+
           # làm số vạch chia đậm
           ax2.tick_params(axis='both', labelsize=front_size_label)
           for labell in ax2.get_xticklabels():
@@ -211,7 +211,7 @@ def ve_bieu_do(
       else:
             ax1.legend(loc=label_position, prop={'weight': fontweight_def, 'size':front_size_legend})
 
-                
+
     except Exception as e:
       raise gr.Warning(f"Lỗi: {e}")
 
@@ -260,6 +260,11 @@ def ve_bieu_do(
               font_size=above_time_font_size,
               threshold=above_temp_ref
           )
+    try:
+      if font_param["show_executor"] == True:
+        draw_ex(ax1, file_stub,font_param["executor_name"])
+    except Exception as e:
+      raise gr.Warning(f"Lỗi: {e}")
 
     img_path = f"{file_stub}_{mode_label}.png"
     plt.savefig(img_path, dpi=300, bbox_inches="tight")
@@ -300,7 +305,9 @@ def run_plot(
     tilte_graph_size,
     legend_graph_size,
     plot_graph_width,
-    fontweight
+    fontweight,
+    executor_name,
+    show_executor
 ):
     clear_files()
     df = None
@@ -546,9 +553,11 @@ def run_plot(
     "label": labels_graph_size,
     "legend": legend_graph_size,
     "plot_width": plot_graph_width,
-    "fontweight":   fontweight
+    "fontweight":   fontweight,
+    "executor_name":executor_name,
+    "show_executor":  show_executor
 }
-    
+
     # ==========================================================
     # 2️⃣ CHỌN CHẾ ĐỘ VẼ
     # ==========================================================
@@ -724,6 +733,10 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
             value="DISCHARGING CHART",
             label="Discharging chart title"
         )
+        executor_name = gr.Textbox(
+            value="Sửa lại thành tên người thực hiện",
+            label="Tên người thực hiện"
+        )
         with gr.Row():
           plot_mode = gr.Radio(
             ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai"],
@@ -755,6 +768,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
         off_time_check = gr.Checkbox(label="Tính thời gian OFF (Không áp dụng cho Laboratory)", value=True)
         above_temp_time_check = gr.Checkbox(label="Tính thời gian Nhiệt độ trên ngưỡng (Không áp dụng cho Laboratory)", value=False)
         save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
+        show_executor = gr.Checkbox(label="Hiển thị người thực hiện", value=False)
 
         with gr.Accordion("⚙ Advanced Settings", open=False):
             with gr.Row():
@@ -778,11 +792,11 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 labels_graph_size = gr.Number(
                       label="Labels Graph size",
                       minimum=1,
-                      value=12 ) 
+                      value=12 )
                 legend_graph_size = gr.Number(
                       label="Legend Graph size",
                       minimum=1,
-                      value=12 ) 
+                      value=12 )
                 plot_graph_width = gr.Number(
                       label="Plot Graph width",
                       minimum=1,
@@ -871,7 +885,9 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 tilte_graph_size,
                 legend_graph_size,
                 plot_graph_width,
-                fontweight
+                fontweight,
+                executor_name,
+                show_executor
             ],
             outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
         )
