@@ -11,12 +11,13 @@ import zipfile
 import traceback
 from zoneinfo import ZoneInfo
 import shutil
+import hashlib
 
-# !pip install python-pptx
-# from google.colab import userdata
-# BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
+!pip install python-pptx
+from google.colab import userdata
+BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
 
-BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
+#BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
 from pptx import Presentation
 from pptx.util import Inches, Pt
@@ -91,10 +92,8 @@ def ve_bieu_do(
     else:
       df_resampled = df.resample(f"{mean_time}T").mean(numeric_only=True)
 
-
     df_resampled["phút"] = (df_resampled.index - df_resampled.index[0]).total_seconds() / 60
     df_resampled["giờ"] = df_resampled["phút"] / 60
-
 
     fig, ax1 = plt.subplots(figsize=(14, 8))
 
@@ -127,14 +126,45 @@ def ve_bieu_do(
 
     plot_sensors = list(labels.keys())
     plot_sensors = [s for s in plot_sensors if s in df_resampled.columns]
-    for i, sensor in enumerate(plot_sensors):
-        ax1.plot(
-            x_data,
-            df_resampled[sensor],
-            label=labels[sensor],
-            color=f"C{i}",
-            linewidth=plot_graph_width_def
-        )
+    # for i, sensor in enumerate(plot_sensors):
+    #     ax1.plot(
+    #         x_data,
+    #         df_resampled[sensor],
+    #         label=labels[sensor],
+    #         color=f"C{i}",
+    #         linewidth=plot_graph_width_def
+    #     )
+
+    
+
+    LINESTYLES = [
+    "-",        # liền
+    "--",       # đứt
+    "-.",       # gạch chấm
+    ":",        # chấm
+    (0, (5, 2)),          # dash custom
+    (0, (3, 1, 1, 1)),   # dash-dot custom
+    (0, (1, 1)),         # dotted dense
+    (0, (5, 5, 1, 5)) #,    # long dash dot,
+   # "o", "s", "^", "v", "D", "x", "*", "+"
+]
+
+    # def style_by_name(name: str):
+    #     h = int(hashlib.md5(name.encode()).hexdigest(), 16)
+    #     return LINESTYLES[h % len(LINESTYLES)]
+    try:
+      for i, sensor in enumerate(plot_sensors):
+          ax1.plot(
+              x_data,
+              df_resampled[sensor],
+              label=labels.get(sensor, sensor),
+              color=f"C{i}",
+              linestyle=LINESTYLES[i % len(LINESTYLES)],
+              linewidth=plot_graph_width_def
+          )
+    except Exception as e:
+      raise gr.Error(f"Lỗi style: {e}")
+
     # missing = set(labels.keys()) - set(df_resampled.columns)
     # if missing:
     #     gr.Warning(f"Không tìm thấy dữ liệu cho: {', '.join(sorted(missing))}")
