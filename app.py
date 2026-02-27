@@ -11,7 +11,7 @@ import zipfile
 import traceback
 from zoneinfo import ZoneInfo
 import shutil
-import hashlib
+import ast
 
 # !pip install python-pptx
 # from google.colab import userdata
@@ -181,6 +181,10 @@ def ve_bieu_do(
         LINESTYLES = font_param["linestyle_input_list"]
     except Exception as e:
         raise gr.Error(f"Lỗi định dạng Line style list: {e}")
+    try:
+         MARKERS = font_param["markers_input_list"]
+    except Exception as e:
+        raise gr.Error(f"Lỗi định dạng Marker list: {e}")
 
     try:
       if font_param["line_style"] == True:
@@ -191,6 +195,7 @@ def ve_bieu_do(
                 label=labels.get(sensor, sensor),
                 color=f"C{i}",
                 linestyle=LINESTYLES[i % len(LINESTYLES)],
+                marker=MARKERS[i % len(MARKERS)],
                 linewidth=plot_graph_width_def
             )
       else:
@@ -379,7 +384,8 @@ def run_plot(
     executor_name,
     show_executor,
     line_style,
-    linestyle_input
+    linestyle_input,
+    markers_input 
 ):
     clear_files()
     df = None
@@ -622,7 +628,16 @@ def run_plot(
         df_charging = df.iloc[:row_start_discharging]
 
     ### xử lý front size
-    linestyle_parsed =parse_linestyles(linestyle_input)
+    try:
+      linestyle_list = ast.literal_eval(linestyle_input)
+    except Exception as e:
+      #gr.Error(f"Lỗi định dạng Line style: {e}")
+      linestyle_list =[None]
+    try:
+      markers_list = ast.literal_eval(markers_input)
+    except Exception as e:
+      #gr.Error(f"Lỗi định dạng markers: {e}")
+      markers_list=[None]
 
     font_param = {
     "title": tilte_graph_size,
@@ -633,7 +648,8 @@ def run_plot(
     "executor_name":executor_name,
     "show_executor":  show_executor,
     "line_style": line_style,
-    "linestyle_input_list": linestyle_parsed
+    "linestyle_input_list": linestyle_list,
+    "markers_input_list" : markers_list
 }
 
     # ==========================================================
@@ -804,7 +820,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
             scale_temp = gr.Slider(1, 20, value=5, step=1, label="Temperature Scale")
 
         charging_title = gr.Textbox(
-            value="BIỂU ĐỒ THÍ NGHIỆM TREO PIN LẠNH",
+            value="BIỂU ĐỒ THÍ NGHIỆM",
             label="Charging chart title"
         )
         discharging_title = gr.Textbox(
@@ -845,7 +861,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                   label="X left axis title"
               )
               x2_axis_title = gr.Textbox(
-                value="Power (KW) and Operation status",
+                value="Công suất (KW) và Trạng thái hoạt động",   #Power (KW) and Operation status
                 label="X right axis title"
               )
             y_axis_title = gr.Textbox(
@@ -900,22 +916,27 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
             labels2_input = gr.Textbox(
               label="Sensor labels 2 (JSON)",
               lines=10,
-              value=labels_input_setting
+              value="""{
+                "Cửa kho đông(magnet_chn2)":"Cửa kho đông",
+                "power_consumption": "Power Consumption",
+                "Total Power(P)": "Công suất tiêu thụ",
+                "s1 - Fan(switch_1)": "Chu trình chạy quạt",
+                "s2 - Heater(switch_2)": "Chu trình chạy xả đá",
+                "s3 - SV(switch_3)": "Chu trình chạy máy nén",
+                "Daily consumption": "Công suất (KW)",
+                "Compressor": "Chu trình chạy máy nén"
+              }"""
         )
             linestyle_input = gr.Textbox(
-                label="Line style (JSON)",
-                lines=10,
-                value="""
-                "-",
-                "--",
-                "-.",
-                ":",
-                "--",
-                "-",
-                "-"
-                "-"
-          """
-          )
+              label="Line style (TEXT)",
+              lines=1,
+              value=""""-","--","-.",":","--","-","-","-" """
+                )
+            markers_input = gr.Textbox(
+              label="Markers (TEXT)",
+              lines=1,
+              value=""""None", "o", "s", "^", "v", "D", "x", "*", "+" """
+        )
 
         run_btn = gr.Button("🚀 Run")
 
@@ -962,7 +983,8 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 executor_name,
                 show_executor,
                 line_style,
-                linestyle_input
+                linestyle_input,
+                markers_input 
             ],
             outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
         )
