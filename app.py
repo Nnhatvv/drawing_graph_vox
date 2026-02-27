@@ -28,22 +28,6 @@ from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_ti
 from blynk_loader import merge_blynk_pins, merge_into_excel
 from tab_processed_data import build_stats_tab
 # ===================== CORE PLOT FUNCTION =====================
-#base value
-process_mode_lab="Laboratory"
-x_type_lab="Hours"
-show_executor_lab=True
-labels_input_lab="""{
-        "sensor1": "Mẫu 1",
-        "sensor2": "Mẫu 2",
-        "sensor3": "Mẫu 3",
-        "sensor4": "Mẫu 4",
-        "sensor5": "Mẫu 5",
-        "sensor6": "Mẫu 6",
-        "sensor7": "Mẫu 7",
-        "sensor8": "Mẫu 8"
-        }"""
-
-
 def clear_files():
 
     DATA_DIR = os.getcwd()
@@ -58,7 +42,29 @@ def clear_files():
                 deleted += 1
 
     return f"Deleted {deleted} files"
+def parse_linestyles(text: str):
+    """
+    Chuyển textarea Gradio thành list linestyle
+    """
+    lines = text.splitlines()
+    styles = []
 
+    for line in lines:
+        s = line.strip()
+        if not s:
+            continue
+
+        # bỏ dấu phẩy ở cuối
+        if s.endswith(","):
+            s = s[:-1]
+
+        # bỏ dấu nháy
+        s = s.strip('"').strip("'")
+
+        if s:
+            styles.append(s)
+
+    return styles
 def ve_bieu_do(
     df,
     labels,
@@ -151,30 +157,11 @@ def ve_bieu_do(
     #         linewidth=plot_graph_width_def
     #     )
 
-    
 
-#     LINESTYLES = [
-#     "-",        # liền
-#     "--",       # đứt
-#     "-.",       # gạch chấm
-#     ":",        # chấm
-#     (0, (5, 2)),          # dash custom
-#     (0, (3, 1, 1, 1)),   # dash-dot custom
-#     (0, (1, 1)),         # dotted dense
-#     (0, (5, 5, 1, 5)) #,    # long dash dot,
-#    # "o", "s", "^", "v", "D", "x", "*", "+"
-# ]
-    LINESTYLES = [
-          "-",        # liền
-          "--",       # đứt
-          "-.",       # gạch chấm
-          ":",        # chấm
-          "--",                      #(0, (5, 2)),          # dash custom
-          "-",                  #(0, (3, 1, 1, 1)),   # dash-dot custom
-          "-"                        #(0, (1, 1)),         # dotted dense
-          "-"          #(0, (5, 5, 1, 5)) #,    # long dash dot,
-        # "o", "s", "^", "v", "D", "x", "*", "+"
-    ]
+    try:
+        LINESTYLES = font_param["linestyle_input_list"]
+    except Exception as e:
+        raise gr.Error(f"Lỗi định dạng Line style list: {e}")
 
     try:
       if font_param["line_style"] == True:
@@ -372,7 +359,8 @@ def run_plot(
     fontweight,
     executor_name,
     show_executor,
-    line_style
+    line_style,
+    linestyle_input
 ):
     clear_files()
     df = None
@@ -597,6 +585,8 @@ def run_plot(
     except Exception as e:
         raise gr.Error(f"Lỗi định dạng labels2 JSON: {e}")
 
+
+
     image_paths = []
     #file_stub = os.path.splitext(os.path.basename(excel_file.name))[0]
     try:
@@ -613,6 +603,8 @@ def run_plot(
         df_charging = df.iloc[:row_start_discharging]
 
     ### xử lý front size
+    linestyle_parsed =parse_linestyles(linestyle_input)
+
     font_param = {
     "title": tilte_graph_size,
     "label": labels_graph_size,
@@ -621,7 +613,8 @@ def run_plot(
     "fontweight":   fontweight,
     "executor_name":executor_name,
     "show_executor":  show_executor,
-    "line_style": line_style
+    "line_style": line_style,
+    "linestyle_input_list": linestyle_parsed
 }
 
     # ==========================================================
@@ -910,6 +903,20 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
           "Compressor": "Chu trình chạy máy nén"
         }"""
     )
+            linestyle_input = gr.Textbox(
+          label="Line style (JSON)",
+          lines=10,
+          value="""
+          "-",
+          "--",
+          "-.",
+          ":",
+          "--",
+          "-",
+          "-"
+          "-"
+    """
+    )
 
         run_btn = gr.Button("🚀 Run")
 
@@ -955,7 +962,8 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 fontweight,
                 executor_name,
                 show_executor,
-                line_style
+                line_style,
+                linestyle_input
             ],
             outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
         )
