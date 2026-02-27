@@ -13,11 +13,11 @@ from zoneinfo import ZoneInfo
 import shutil
 import hashlib
 
-# !pip install python-pptx
-# from google.colab import userdata
-# BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
+!pip install python-pptx
+from google.colab import userdata
+BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
 
-BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
+#BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
 from pptx import Presentation
 from pptx.util import Inches, Pt
@@ -65,6 +65,25 @@ def parse_linestyles(text: str):
             styles.append(s)
 
     return styles
+
+### Load setting
+def load_config(config_path="setting_default.json"):
+    with open(config_path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+config = load_config()
+
+process_mode_setting = config["process_mode"]
+x_type_setting = config["x_type"]
+show_executor_setting = config["show_executor"]
+labels_dict = config["labels"]
+labels_input_setting = json.dumps(
+    labels_dict,
+    indent=4,
+    ensure_ascii=False
+)
+### Load setting
+
 def ve_bieu_do(
     df,
     labels,
@@ -768,14 +787,14 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
             x_type = gr.Radio(
                 ["Minutes", "Hours", "Datetime"],
                 label="X-axis time format",
-                value="Datetime"
+                value=x_type_setting
             )
             mean_time = gr.Number(label="Mean time (Minutes)",
                                   minimum=0,
                                   value=5)
             process_mode = gr.Radio(
             ["Laboratory", "VOX Cool", "VEEVOX"],
-            value="Laboratory",
+            value=process_mode_setting,
             label="Chế độ xử lý dữ liệu"
         )
 
@@ -803,31 +822,20 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
             label="Chế độ vẽ biểu đồ"
         )
           label_position = gr.Radio(
-                ["upper left", "upper right"],
+                ["upper left", "upper right","lower left", "lower right"],
                 label="Label position",
                 value="upper left"
             )
         labels_input = gr.Textbox(
           label="Sensor labels (JSON)",
           lines=10,
-          value="""{
-          "sensor1": "Pin lạnh sát vách",
-          "sensor2": "Pin lạnh sát trần",
-          "sensor3": "Nhiệt độ dàn lạnh",
-          "sensor4": "Nhiệt độ trần kho",
-          "sensor5": "Nhiệt độ giữa kho",
-          "sensor6": "Nhiệt độ quạt",
-          "sensor7": "Nhiệt độ sàn",
-          "sensor8": "Nhiệt độ sàn",
-          "Nhiệt độ kho đông(temperature_chn1)": "Nhiệt độ Kho lạnh",
-          "18line": "Đường tham chiếu -18"
-        }"""
+          value=labels_input_setting
     )
 
         off_time_check = gr.Checkbox(label="Tính thời gian OFF (Không áp dụng cho Laboratory)", value=True)
         above_temp_time_check = gr.Checkbox(label="Tính thời gian Nhiệt độ trên ngưỡng (Không áp dụng cho Laboratory)", value=False)
         save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
-        show_executor = gr.Checkbox(label="Hiển thị người thực hiện", value=False)
+        show_executor = gr.Checkbox(label="Hiển thị người thực hiện", value=show_executor_setting)
         line_style = gr.Checkbox(label="Line style", value=False)
 
         with gr.Accordion("⚙ Advanced Settings", open=False):
@@ -890,33 +898,24 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                       value=11 )
 
             labels2_input = gr.Textbox(
-          label="Sensor labels 2 (JSON)",
-          lines=10,
-          value="""{
-          "Cửa kho đông(magnet_chn2)":"Cửa kho đông",
-          "power_consumption": "Power Consumption",
-          "Total Power(P)": "Công suất tiêu thụ",
-          "s1 - Fan(switch_1)": "Chu trình chạy quạt",
-          "s2 - Heater(switch_2)": "Chu trình chạy xả đá",
-          "s3 - SV(switch_3)": "Chu trình chạy máy nén",
-          "Daily consumption": "Công suất (KW)",
-          "Compressor": "Chu trình chạy máy nén"
-        }"""
-    )
+              label="Sensor labels 2 (JSON)",
+              lines=10,
+              value=labels_input_setting
+        )
             linestyle_input = gr.Textbox(
-          label="Line style (JSON)",
-          lines=10,
-          value="""
-          "-",
-          "--",
-          "-.",
-          ":",
-          "--",
-          "-",
-          "-"
-          "-"
-    """
-    )
+                label="Line style (JSON)",
+                lines=10,
+                value="""
+                "-",
+                "--",
+                "-.",
+                ":",
+                "--",
+                "-",
+                "-"
+                "-"
+          """
+          )
 
         run_btn = gr.Button("🚀 Run")
 
