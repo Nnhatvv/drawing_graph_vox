@@ -1,0 +1,17 @@
+{
+    "process_mode": "Laboratory",
+    "x_type": "Hours",
+    "show_executor": false,
+    "labels": {
+        "sensor1": "Pin lạnh sát vách",
+        "sensor2": "Pin lạnh sát trần",
+        "sensor3": "Nhiệt độ dàn lạnh",
+        "sensor4": "Nhiệt độ trần kho",
+        "sensor5": "Nhiệt độ giữa kho",
+        "sensor6": "Nhiệt độ quạt",
+        "sensor7": "Nhiệt độ sàn",
+        "sensor8": "Nhiệt độ sàn",
+        "Nhiệt độ kho đông(temperature_chn1)": "Nhiệt độ Kho lạnh",
+        "18line": "Đường tham chiếu -18"
+      }
+  }
