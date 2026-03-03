@@ -125,7 +125,8 @@ def ve_bieu_do(
     plot_graph_width_def = font_param["plot_width"]
     fontweight_def= font_param["fontweight"]
 
-    mpl.rcParams["font.family"] = "SVN-Times New Roman"
+    #mpl.rcParams["font.family"] = "SVN-Times New Roman"
+    
     df= df.ffill() # lấp các ô trống
 
     # df = df.sort_values("datetime")
