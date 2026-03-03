@@ -69,7 +69,12 @@ def parse_linestyles(text: str):
 
     return styles
 ### Load font
-font_manager.fontManager.addfont('times.ttf')
+font_dir = "/fonts"
+for font in os.listdir(font_dir):
+    if font.lower().endswith(".ttf"):
+        font_manager.fontManager.addfont(os.path.join(font_dir, font))
+
+
 ### Load setting
 def load_config(config_path="setting_default.json"):
     with open(config_path, "r", encoding="utf-8") as f:
@@ -120,8 +125,7 @@ def ve_bieu_do(
     plot_graph_width_def = font_param["plot_width"]
     fontweight_def= font_param["fontweight"]
 
-    mpl.rcParams['font.family'] = 'Times New Roman'
-
+    mpl.rcParams["font.family"] = "SVN-Times New Roman"
     df= df.ffill() # lấp các ô trống
 
     # df = df.sort_values("datetime")
