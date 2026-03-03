@@ -3,6 +3,9 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 from matplotlib.ticker import MaxNLocator
+from matplotlib import font_manager
+
+
 import math, os, datetime, tempfile
 import re
 from PIL import Image
@@ -65,7 +68,8 @@ def parse_linestyles(text: str):
             styles.append(s)
 
     return styles
-
+### Load font
+font_manager.fontManager.addfont('times.ttf')
 ### Load setting
 def load_config(config_path="setting_default.json"):
     with open(config_path, "r", encoding="utf-8") as f:
@@ -115,6 +119,8 @@ def ve_bieu_do(
     front_size_legend = font_param["legend"]
     plot_graph_width_def = font_param["plot_width"]
     fontweight_def= font_param["fontweight"]
+
+    mpl.rcParams['font.family'] = 'Times New Roman'
 
     df= df.ffill() # lấp các ô trống
 
