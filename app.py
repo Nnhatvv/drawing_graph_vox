@@ -69,7 +69,7 @@ def parse_linestyles(text: str):
 
     return styles
 ### Load font
-font_dir = "/fonts"
+font_dir = "fonts"
 for font in os.listdir(font_dir):
     if font.lower().endswith(".ttf"):
         font_manager.fontManager.addfont(os.path.join(font_dir, font))
