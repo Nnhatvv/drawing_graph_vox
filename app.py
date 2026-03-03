@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 from matplotlib.ticker import MaxNLocator
 from matplotlib import font_manager
-
+import matplotlib as mpl
 
 import math, os, datetime, tempfile
 import re
