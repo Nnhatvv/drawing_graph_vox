@@ -125,8 +125,8 @@ def ve_bieu_do(
     plot_graph_width_def = font_param["plot_width"]
     fontweight_def= font_param["fontweight"]
 
-    mpl.rcParams["font.family"] = "Times New Roman"
-    
+    mpl.rcParams["font.family"] = font_param["fontstyle"] #"Times New Roman"
+
     df= df.ffill() # lấp các ô trống
 
     # df = df.sort_values("datetime")
@@ -396,7 +396,8 @@ def run_plot(
     show_executor,
     line_style,
     linestyle_input,
-    markers_input 
+    markers_input,
+    fontstyle
 ):
     clear_files()
     df = None
@@ -660,7 +661,8 @@ def run_plot(
     "show_executor":  show_executor,
     "line_style": line_style,
     "linestyle_input_list": linestyle_list,
-    "markers_input_list" : markers_list
+    "markers_input_list" : markers_list,
+    "fontstyle":fontstyle
 }
 
     # ==========================================================
@@ -901,6 +903,10 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 label="Fontweight",
                 value="normal"
             )
+            fontstyle = gr.Radio(
+                ["DejaVu Sans", "Times New Roman"],
+                label="Font Style",
+                value="Times New Roman")
             # off_time_position = gr.Number(label="OFF time label position",
             #                       minimum=0,
             #                       value=0.25)
@@ -995,7 +1001,8 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
                 show_executor,
                 line_style,
                 linestyle_input,
-                markers_input 
+                markers_input,
+                fontstyle
             ],
             outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
         )
