@@ -8,6 +8,8 @@ from matplotlib.ticker import MaxNLocator # Moved this import here
 import math
 import datetime
 import traceback
+import re
+
 #########
 def calc_daily_overtemp_hours_like_old(
     df_raw: pd.DataFrame,
@@ -66,7 +68,6 @@ def calc_daily_opendoor_hours(
 ):
     """
     Tính tổng thời gian mỗi ngày mà nhiệt độ > threshold
-
     Returns
     -------
     pandas.DataFrame:
@@ -205,10 +206,27 @@ def calc_daily_avg_temperature(
 
 def run_process_data(excel_file_p, process_type):
     try:
-                    # Chuẩn hóa excel_file
+        # Chuẩn hóa excel_file
         temp_dir = "/tmp/temp_csv"
         os.makedirs(temp_dir, exist_ok=True)
         excel_path = os.path.join(temp_dir, "processed.xlsx")
+
+
+        if process_type == "Merge Data":
+                try:
+                    if len(excel_file_p) < 2:
+                        raise gr.Error(f"Cần upload ít nhất 2 file")
+
+                    excel_file_single = excel_file_p[0]
+                    excel_file_single2 = excel_file_p[1]
+                    df = merge_logger_files(excel_file_single, excel_file_single2,output=excel_path)
+                    gr.Success("Đã Merge data")
+                    return excel_path
+                except:
+                            traceback.print_exc()
+                            raise gr.Error(f"Lỗi xử lý copy: {type(e).__name__}: {e}")
+                
+
 
         # Tạo DataFrame trống
         df_new = pd.DataFrame()
@@ -276,7 +294,6 @@ def run_process_data(excel_file_p, process_type):
                 final_door_df.to_excel(writer, sheet_name="cal_door", index=False)
             gr.Success("Đã xử lý dữ liệu Door")
 
-
         else:
             gr.Error("Lỗi chế độ. Vui lòng chọn đúng chế độ xử lý dữ liệu")
 
@@ -284,6 +301,127 @@ def run_process_data(excel_file_p, process_type):
         traceback.print_exc()
         raise gr.Error(f"Lỗi xử lý CSV: {type(e).__name__}: {e}")
     return excel_path
+
+########### MERGE DATA ###################
+def load_logger_file(file_obj):
+    file_path = file_obj #.name
+
+    ext = os.path.splitext(file_path)[1].lower()
+
+    # =========================
+    # CASE 1: FILE .XLS LOGGER
+    # =========================
+    if ext == ".xls":
+        try:
+            df_p = pd.read_csv(
+                file_path,
+                encoding="gbk",      # logger Trung Quốc
+                sep="\t",
+                skiprows=1,
+                na_values=["N/A"],
+                engine="python"
+            )
+
+            # ❗ Bỏ cột đầu tiên (cột thứ tự)
+            df_p = df_p.iloc[:, 1:]
+
+            # 1. ghép ngày + giờ
+            df_p["datetime"] = pd.to_datetime(
+                df_p["日期"].astype(str) + " " + df_p["时间"].astype(str),
+                errors="coerce"
+            )
+
+            df_p = df_p.drop(columns=["日期", "时间"])
+            df_p.insert(0, "datetime", df_p.pop("datetime"))
+
+            # 2. đổi 通道1 → sensor1
+            df_p = df_p.rename(columns=lambda c: re.sub(r"^通道(\d+)$", r"sensor\1", c))
+
+            # 3. ép numeric
+            sensor_columns = [c for c in df_p.columns if c.startswith("sensor")]
+
+            df_p[sensor_columns] = df_p[sensor_columns].apply(
+                pd.to_numeric,
+                errors="coerce"
+            )
+
+            # 4. đánh dấu cột NaN >70%
+            threshold = 0.70
+            df_p = df_p.rename(columns={
+                col: f"NaN_{col}" if df_p[col].isna().mean() > threshold else col
+                for col in df_p.columns
+            })
+
+            df = df_p
+            print("đã xử lý xong")
+
+        except Exception as e:
+            raise RuntimeError(f"Lỗi xử lý file .xls: {e}")
+
+    # =========================
+    # CASE 2: FILE EXCEL
+    # =========================
+    elif ext in [".xlsx", ".xlsm"]:
+        df = pd.read_excel(file_path)
+
+    # =========================
+    # CASE 3: CSV
+    # =========================
+    elif ext == ".csv":
+        df = pd.read_csv(file_path)
+
+    else:
+        raise ValueError("Định dạng file không hỗ trợ")
+
+    return df
+
+def merge_logger_files(file1, file2, output="merged.xlsx", tolerance="5min"):
+    
+    df1 = load_logger_file(file1)
+    df2 = load_logger_file(file2)
+
+    # ===== tìm cột datetime =====
+    def detect_time_column(df):
+        for col in df.columns:
+            test = pd.to_datetime(df[col], errors="coerce")
+            ratio = test.notna().mean()
+
+            if ratio > 0.8:
+                df[col] = test
+                return col
+        raise ValueError("Không tìm thấy cột datetime")
+
+    time1 = detect_time_column(df1)
+    print("Detected time column Sheet1:", time1)
+
+    time2 = detect_time_column(df2)
+    print("Detected time column Sheet2:", time2)
+
+    # ===== đổi tên cột thời gian sheet2 =====
+    df2 = df2.rename(columns={time2: "Time2"})
+
+    # ===== sort theo thời gian =====
+    df1 = df1.sort_values(time1)
+    df2 = df2.sort_values("Time2")
+
+    # ===== merge =====
+    out = pd.merge_asof(
+        df1,
+        df2,
+        left_on=time1,
+        right_on="Time2",
+        direction="nearest",
+        tolerance=pd.Timedelta(tolerance),
+        suffixes=("", "_2")
+    )
+
+    # ===== xuất file =====
+    out.to_excel(output, index=False)
+
+    print("Merge xong →", output)
+
+    return out
+##########################################
 
 def build_stats_tab():
     
@@ -296,7 +434,7 @@ def build_stats_tab():
     
 
     process_type = gr.Radio(
-            ["Time over", "Door", "Avg Temp"],
+            ["Time over", "Door", "Avg Temp","Merge Data"],
             value="Time over",
             label="Chế độ xử lý dữ liệu"
         )
