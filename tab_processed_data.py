@@ -438,13 +438,34 @@ def build_stats_tab():
             value="Time over",
             label="Chế độ xử lý dữ liệu"
         )
+    with gr.Accordion("ℹ️ Help", open=False):
+        with gr.Row():
+              info = gr.Textbox(
+                  label="Help",
+                  lines=10,
+                  value="""
+                        **⏱ Time over**  
+                        Tính tổng thời gian vượt ngưỡng nhiệt độ cho phép.  
+                        
+                        **🚪 Door**  
+                        Tính số lần đóng/mở cửa và thời gian mở cửa trong ngày.  
+
+                        **⛘ Merge**  
+                        Gộp các file cùng 1 thời gian lại 1 file.  
+                    
+
+
+                        """,
+              )
+
     stat_btn = gr.Button("🚀 Start ")
     output_processed_file = gr.File(label="Download Excel")
+    
     stat_btn.click(
         run_process_data,
         inputs=[excel_file_p,
                process_type],
         outputs=output_processed_file
     )
-
+    
     return output_processed_file
