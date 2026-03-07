@@ -504,6 +504,8 @@ def run_plot(
                     na_values=["N/A"],       # chuyển N/A → NaN
                     engine="python"
                 )
+                # ❗ Bỏ cột đầu tiên (cột thứ tự)
+                df_p = df_p.iloc[:, 1:]
 
                 # 1. Kết hợp ngày + giờ = datetime
                 df_p["datetime"] = pd.to_datetime(
@@ -512,6 +514,7 @@ def run_plot(
                 )
 
                 df_p = df_p.drop(columns=["日期", "时间"])
+                df_p.insert(0, "datetime", df_p.pop("datetime")) # đưa datetime lên đầu
 
                 # 2. Đổi 通道 → sensor
                 df_p = df_p.rename(columns=lambda c: re.sub(r"^通道(\d+)$", r"sensor\1", c))
