@@ -440,10 +440,8 @@ def build_stats_tab():
         )
     with gr.Accordion("ℹ️ Help", open=False):
         with gr.Row():
-              info = gr.Textbox(
-                  label="Help",
-                  lines=10,
-                  value="""
+              gr.Markdown(
+                 """
                         **⏱ Time over**  
                         Tính tổng thời gian vượt ngưỡng nhiệt độ cho phép.  
                         
@@ -452,7 +450,7 @@ def build_stats_tab():
 
                         **⛘ Merge**  
                         Gộp các file cùng 1 thời gian lại 1 file.  
-                    
+                        Lưu ý: File đầu tiên sẽ được dùng làm file chuẩn để ghép các file khác vào
 
 
                         """,
