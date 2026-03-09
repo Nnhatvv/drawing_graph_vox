@@ -368,7 +368,11 @@ def load_logger_file(file_obj):
     # CASE 3: CSV
     # =========================
     elif ext == ".csv":
-        df = pd.read_csv(file_path)
+        try:
+            df = pd.read_excel(file_path)
+        except Exception as e:
+            print("Lỗi: Không phải định dạng Amigo, đọc CSV bình thường")
+            df = pd.read_csv(file_path)
 
     else:
         raise ValueError("Định dạng file không hỗ trợ")
@@ -382,6 +386,13 @@ def merge_logger_files(file1, file2, output="merged.xlsx", tolerance="5min"):
 
     # ===== tìm cột datetime =====
     def detect_time_column(df):
+        # ===== ưu tiên tên cột phổ biến =====
+        priority_cols = ["datetime", "Datetime", "TIME", "Time", "time","Log Time"]
+        for col in priority_cols:
+            if col in df.columns:
+                df[col] = pd.to_datetime(df[col], errors="coerce")
+                return col
+        # ===== nếu không có thì tự detect =====       
         for col in df.columns:
             test = pd.to_datetime(df[col], errors="coerce")
             ratio = test.notna().mean()
