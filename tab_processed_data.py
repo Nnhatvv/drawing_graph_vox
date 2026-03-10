@@ -203,105 +203,6 @@ def calc_daily_avg_temperature(
 
     return daily[["Time", "AvgTemp"]]
 #########
-
-def run_process_data(excel_file_p, process_type):
-    try:
-        # Chuẩn hóa excel_file
-        temp_dir = "/tmp/temp_csv"
-        os.makedirs(temp_dir, exist_ok=True)
-        excel_path = os.path.join(temp_dir, "processed.xlsx")
-
-
-        if process_type == "Merge Data":
-                try:
-                    if len(excel_file_p) < 2:
-                        raise gr.Error(f"Cần upload ít nhất 2 file")
-
-                    excel_file_single = excel_file_p[0]
-                    excel_file_single2 = excel_file_p[1]
-                    df = merge_logger_files(excel_file_single, excel_file_single2,output=excel_path)
-                    gr.Success("Đã Merge data")
-                    return excel_path
-                except:
-                            traceback.print_exc()
-                            raise gr.Error(f"Lỗi xử lý copy: {type(e).__name__}: {e}")
-                
-
-
-        # Tạo DataFrame trống
-        df_new = pd.DataFrame()
-        # Ghi ra file Excel trống
-        df_new.to_excel(excel_path, index=False)
-
-        if isinstance(excel_file_p, list):
-            if len(excel_file_p) == 0:
-                raise gr.Error("Chưa chọn file")
-            excel_file_single2 = excel_file_p[0]
-        else:
-            excel_file_single2 = excel_file_p
-
-        df = pd.read_excel(excel_file_single2.name)
-
-        if process_type == "Time over":
-            gr.Info("Đang xử lý dữ liệu Time over")
-    
-            overtemp_df = calc_daily_overtemp_hours_like_old(
-            df_raw=df,
-            temp_col="Nhiệt độ kho đông(temperature_chn1)",
-            threshold=-18,
-            name_col="OverTemp_hours"
-        )
-            # with pd.ExcelWriter(excel_path, engine="openpyxl", mode="a", if_sheet_exists="replace") as writer:
-            #     overtemp_df.to_excel(writer, sheet_name="over_temp", index=False)
-
-            daily_avg_temp_df = calc_daily_avg_temperature(
-            df_raw=df,
-            temp_col="Nhiệt độ kho đông(temperature_chn1)",
-        )
-            final_temp_df = overtemp_df.merge(daily_avg_temp_df, on="Time", how="outer")
-            with pd.ExcelWriter(excel_path, engine="openpyxl", mode="a", if_sheet_exists="replace") as writer:
-                final_temp_df.to_excel(writer, sheet_name="cal_temp", index=False)
-            gr.Success("Đã xử lý dữ liệu Temp")
-
-        elif process_type == "Door":
-            gr.Info("Đang xử lý dữ liệu Door")
-            door_col="Cửa kho đông(magnet_chn2)"
-            df[door_col] = (
-                df[door_col]
-                .astype(str)
-                .str.lower()
-                .map({
-                    "opened": 1,
-                    "closed": 0
-                })
-                .ffill()
-                .fillna(0)
-                .astype(int)
-            )
-
-            overdoor_df = calc_daily_opendoor_hours(
-                df_raw=df,
-                temp_col="Cửa kho đông(magnet_chn2)",  # Nhiệt độ kho đông(temperature_chn1)
-                threshold=0,
-            )
-
-            countdoor_df = count_daily_door_open_events(
-                df_raw=df,
-                door_col="Cửa kho đông(magnet_chn2)",  # Nhiệt độ kho đông(temperature_chn1)
-            )
-            final_door_df = overdoor_df.merge(countdoor_df, on="Time", how="outer")
-            with pd.ExcelWriter(excel_path, engine="openpyxl", mode="a", if_sheet_exists="replace") as writer:
-                final_door_df.to_excel(writer, sheet_name="cal_door", index=False)
-            gr.Success("Đã xử lý dữ liệu Door")
-
-        else:
-            gr.Error("Lỗi chế độ. Vui lòng chọn đúng chế độ xử lý dữ liệu")
-
-    except Exception as e:
-        traceback.print_exc()
-        raise gr.Error(f"Lỗi xử lý CSV: {type(e).__name__}: {e}")
-    return excel_path
-
 ########### MERGE DATA ###################
 def load_logger_file(file_obj):
     file_path = file_obj #.name
@@ -433,6 +334,144 @@ def merge_logger_files(file1, file2, output="merged.xlsx", tolerance="5min"):
 
     return out
 ##########################################
+############# TRANS TIME ################
+def calc_time_in_range(df, col, low=-1, high=1):
+
+    # đảm bảo datetime đúng định dạng
+    df['datetime'] = pd.to_datetime(df['datetime'])
+
+    # tính khoảng thời gian giữa các mẫu
+    df['dt'] = df['datetime'].diff().dt.total_seconds()
+
+    # điều kiện nhiệt độ
+    mask = (df[col] >= low) & (df[col] <= high)
+
+    # tổng thời gian (seconds)
+    time_in_range = df.loc[mask, 'dt'].sum()
+
+    # # đổi sang giờ phút
+    # hours = int(time_in_range // 3600)
+    # minutes = int((time_in_range % 3600) // 60)
+
+    # print(f"{col}:")
+    # print(f"Total time: {time_in_range:.0f} seconds")
+    # print(f"Minutes: {time_in_range/60:.2f}p - Hour: {hours}h{minutes:02d}p\n")
+
+    return time_in_range
+
+def run_process_data(excel_file_p, process_type, low_temp, high_temp):
+    try:
+        # Chuẩn hóa excel_file
+        temp_dir = "/tmp/temp_csv"
+        os.makedirs(temp_dir, exist_ok=True)
+        excel_path = os.path.join(temp_dir, "processed.xlsx")
+        result_text=None
+
+        if process_type == "Merge Data":
+                try:
+                    if len(excel_file_p) < 2:
+                        raise gr.Error(f"Cần upload ít nhất 2 file")
+
+                    excel_file_single = excel_file_p[0]
+                    excel_file_single2 = excel_file_p[1]
+                    df = merge_logger_files(excel_file_single, excel_file_single2,output=excel_path)
+                    gr.Success("Đã Merge data")
+                    return excel_path,result_text
+                except:
+                            traceback.print_exc()
+                            raise gr.Error(f"Lỗi xử lý copy: {type(e).__name__}: {e}")
+        elif process_type == "Phase Transition Time":
+            df = load_logger_file(excel_file_p[0])
+
+            df['datetime'] = pd.to_datetime(df['datetime'])
+            df['dt'] = df['datetime'].diff().dt.total_seconds()
+
+            result_text = "### Result\n"
+
+            for i in range(1, 9):
+                col = f"sensor{i}"
+                if col in df.columns:   # kiểm tra sensor có tồn tại
+                    time_in_range = calc_time_in_range(df, col, low=low_temp, high=high_temp)
+                    time_string = f"Minutes: {time_in_range/60:.0f}p - Hour: {int(time_in_range // 3600)}h{int((time_in_range % 3600) // 60):02d}p"
+                    result_text += f"{col.capitalize()}: {time_string}<br>" 
+
+            return None,result_text
+
+
+        # Tạo DataFrame trống
+        df_new = pd.DataFrame()
+        # Ghi ra file Excel trống
+        df_new.to_excel(excel_path, index=False)
+
+        if isinstance(excel_file_p, list):
+            if len(excel_file_p) == 0:
+                raise gr.Error("Chưa chọn file")
+            excel_file_single2 = excel_file_p[0]
+        else:
+            excel_file_single2 = excel_file_p
+
+        df = pd.read_excel(excel_file_single2.name)
+
+        if process_type == "Time over":
+            gr.Info("Đang xử lý dữ liệu Time over")
+    
+            overtemp_df = calc_daily_overtemp_hours_like_old(
+            df_raw=df,
+            temp_col="Nhiệt độ kho đông(temperature_chn1)",
+            threshold=-18,
+            name_col="OverTemp_hours"
+        )
+            # with pd.ExcelWriter(excel_path, engine="openpyxl", mode="a", if_sheet_exists="replace") as writer:
+            #     overtemp_df.to_excel(writer, sheet_name="over_temp", index=False)
+
+            daily_avg_temp_df = calc_daily_avg_temperature(
+            df_raw=df,
+            temp_col="Nhiệt độ kho đông(temperature_chn1)",
+        )
+            final_temp_df = overtemp_df.merge(daily_avg_temp_df, on="Time", how="outer")
+            with pd.ExcelWriter(excel_path, engine="openpyxl", mode="a", if_sheet_exists="replace") as writer:
+                final_temp_df.to_excel(writer, sheet_name="cal_temp", index=False)
+            gr.Success("Đã xử lý dữ liệu Temp")
+
+        elif process_type == "Door":
+            gr.Info("Đang xử lý dữ liệu Door")
+            door_col="Cửa kho đông(magnet_chn2)"
+            df[door_col] = (
+                df[door_col]
+                .astype(str)
+                .str.lower()
+                .map({
+                    "opened": 1,
+                    "closed": 0
+                })
+                .ffill()
+                .fillna(0)
+                .astype(int)
+            )
+
+            overdoor_df = calc_daily_opendoor_hours(
+                df_raw=df,
+                temp_col="Cửa kho đông(magnet_chn2)",  # Nhiệt độ kho đông(temperature_chn1)
+                threshold=0,
+            )
+
+            countdoor_df = count_daily_door_open_events(
+                df_raw=df,
+                door_col="Cửa kho đông(magnet_chn2)",  # Nhiệt độ kho đông(temperature_chn1)
+            )
+            final_door_df = overdoor_df.merge(countdoor_df, on="Time", how="outer")
+            with pd.ExcelWriter(excel_path, engine="openpyxl", mode="a", if_sheet_exists="replace") as writer:
+                final_door_df.to_excel(writer, sheet_name="cal_door", index=False)
+            gr.Success("Đã xử lý dữ liệu Door")
+
+        else:
+            gr.Error("Lỗi chế độ. Vui lòng chọn đúng chế độ xử lý dữ liệu")
+
+    except Exception as e:
+        traceback.print_exc()
+        raise gr.Error(f"Lỗi xử lý CSV: {type(e).__name__}: {e}")
+    return excel_path,result_text
+
 
 def build_stats_tab():
     
@@ -445,10 +484,17 @@ def build_stats_tab():
     
 
     process_type = gr.Radio(
-            ["Time over", "Door", "Avg Temp","Merge Data"],
+            ["Time over", "Door", "Avg Temp","Merge Data","Phase Transition Time"],
             value="Time over",
             label="Chế độ xử lý dữ liệu"
         )
+    with gr.Row("OFF Time Setting"):
+        low_temp = gr.Number(
+                        label="Low Trans. Temp.",
+                        value=-1 )
+        high_temp = gr.Number(
+                      label="High Trans. Temp.",
+                      value=1 )
     with gr.Accordion("ℹ️ Help", open=False):
         with gr.Row():
               gr.Markdown(
@@ -468,13 +514,16 @@ def build_stats_tab():
               )
 
     stat_btn = gr.Button("🚀 Start ")
+
+    result_text = gr.Markdown("### Result will appear here")
+
     output_processed_file = gr.File(label="Download Excel")
     
     stat_btn.click(
         run_process_data,
         inputs=[excel_file_p,
-               process_type],
-        outputs=output_processed_file
+               process_type, low_temp,high_temp],
+        outputs=[output_processed_file,result_text]
     )
     
     return output_processed_file
