@@ -415,7 +415,7 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
                         per1 =( (time_in_range_min -  time_char2)/time_char2 )*100
                         per2 =( (time_in_range_min -  time_dischar2)/time_dischar2 )*100
                     
-                    time_string = f"Charging Minutes: {time_in_range/60:.0f}p ({per1:.2f}%) - Hour: {int(time_in_range // 3600)}h{int((time_in_range % 3600) // 60):02d}p | Disharging Minutes: {time_in_range/60:.0f}p ({per2:.2f}%)"
+                    time_string = f"Hour: {int(time_in_range // 3600)}h{int((time_in_range % 3600) // 60):02d}p - Charging Minutes: {time_in_range/60:.0f}p ({per1:.2f}%) | Disharging Minutes: {time_in_range/60:.0f}p ({per2:.2f}%)"
                     result_text += f"{col.capitalize()}: {time_string}<br>" 
 
             return None,result_text
@@ -508,7 +508,7 @@ def build_stats_tab():
 
     process_type = gr.Radio(
             ["Time over", "Door", "Merge Data","Phase Transition Time"],
-            value="Time over",
+            value="Phase Transition Time",
             label="Chế độ xử lý dữ liệu"
         )
     with gr.Row("OFF Time Setting"):
@@ -547,7 +547,7 @@ def build_stats_tab():
 
                         **📈 Phase Transition Time**  
                         Tính thời gian chuyển pha: từ Low Temp. đến High Temp.  
-                        Lưu ý: File đầu tiên sẽ được dùng làm file chuẩn để ghép các file khác vào
+                        Tham chiếu bằng [Char. Trans. Time 1],[Char. Trans. Time 2],[Dishar. Trans. Time 1],[Dishar. Trans. Time 2]
 
 
                         """,
