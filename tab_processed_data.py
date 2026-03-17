@@ -17,6 +17,13 @@ def calc_daily_overtemp_hours_like_old(
     threshold: float = -18, 
     name_col: str = "OverTemp_hours" ,
 ):
+    """
+    Tính tổng thời gian mỗi ngày mà nhiệt độ > threshold
+    Returns
+    -------
+    pandas.DataFrame:
+        columns = ["Time", "OverTemp_hours"]
+    """
     if df_raw.empty:
         return pd.DataFrame(columns=["Time", name_col])
 
@@ -68,6 +75,7 @@ def calc_daily_opendoor_hours(
 ):
     """
     Tính tổng thời gian mỗi ngày mà nhiệt độ > threshold
+    Có thể dùng tính thời gian mở cửa
     Returns
     -------
     pandas.DataFrame:
@@ -359,7 +367,7 @@ def calc_time_in_range(df, col, low=-1, high=1):
 
     return time_in_range
 
-def run_process_data(excel_file_p, process_type, low_temp, high_temp):
+def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,time_char2,time_dischar1,time_dischar2):
     try:
         # Chuẩn hóa excel_file
         temp_dir = "/tmp/temp_csv"
@@ -382,8 +390,11 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp):
                             raise gr.Error(f"Lỗi xử lý copy: {type(e).__name__}: {e}")
         elif process_type == "Phase Transition Time":
             df = load_logger_file(excel_file_p[0])
-
-            df['datetime'] = pd.to_datetime(df['datetime'])
+            try:
+                df['datetime'] = pd.to_datetime(df['datetime'])
+            except:
+                raise gr.Error("Không tìm thấy cột datetime trong dữ liệu")
+                
             df['dt'] = df['datetime'].diff().dt.total_seconds()
 
             result_text = "### Result\n"
@@ -392,7 +403,19 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp):
                 col = f"sensor{i}"
                 if col in df.columns:   # kiểm tra sensor có tồn tại
                     time_in_range = calc_time_in_range(df, col, low=low_temp, high=high_temp)
-                    time_string = f"Minutes: {time_in_range/60:.0f}p - Hour: {int(time_in_range // 3600)}h{int((time_in_range % 3600) // 60):02d}p"
+                    time_in_range_min = time_in_range/60
+                    
+                    per1=0
+                    per2=0
+                    
+                    if col == "sensor2" or col == "sensor7":
+                        per1 =( (time_in_range_min -  time_char1)/time_char1 )*100
+                        per2 =( (time_in_range_min -  time_dischar1)/time_dischar1 )*100
+                    elif col == "sensor3" or col == "sensor8":
+                        per1 =( (time_in_range_min -  time_char2)/time_char2 )*100
+                        per2 =( (time_in_range_min -  time_dischar2)/time_dischar2 )*100
+                    
+                    time_string = f"Charging Minutes: {time_in_range/60:.0f}p ({per1:.2f}%) - Hour: {int(time_in_range // 3600)}h{int((time_in_range % 3600) // 60):02d}p | Disharging Minutes: {time_in_range/60:.0f}p ({per2:.2f}%)"
                     result_text += f"{col.capitalize()}: {time_string}<br>" 
 
             return None,result_text
@@ -484,7 +507,7 @@ def build_stats_tab():
     
 
     process_type = gr.Radio(
-            ["Time over", "Door", "Avg Temp","Merge Data","Phase Transition Time"],
+            ["Time over", "Door", "Merge Data","Phase Transition Time"],
             value="Time over",
             label="Chế độ xử lý dữ liệu"
         )
@@ -495,12 +518,25 @@ def build_stats_tab():
         high_temp = gr.Number(
                       label="High Trans. Temp.",
                       value=1 )
+        time_char1 = gr.Number(
+                      label="Char. Trans. Time 1",
+                      value=121 )
+        time_dischar1 = gr.Number(
+                      label="Dischar. Trans. Time 1",
+                      value=96 )
+        time_char2 = gr.Number(
+                      label="Char. Trans. Time 2",
+                      value=133 )
+        time_dischar2 = gr.Number(
+                      label="Dischar. Trans. Time 2",
+                      value=72 )
     with gr.Accordion("ℹ️ Help", open=False):
         with gr.Row():
               gr.Markdown(
                  """
                         **⏱ Time over**  
-                        Tính tổng thời gian vượt ngưỡng nhiệt độ cho phép.  
+                        Tính tổng thời gian vượt ngưỡng nhiệt độ cho phép. 
+                        Tính nhiệt độ trung bình mỗi ngày 
                         
                         **🚪 Door**  
                         Tính số lần đóng/mở cửa và thời gian mở cửa trong ngày.  
@@ -509,20 +545,24 @@ def build_stats_tab():
                         Gộp các file cùng 1 thời gian lại 1 file.  
                         Lưu ý: File đầu tiên sẽ được dùng làm file chuẩn để ghép các file khác vào
 
+                        **📈 Phase Transition Time**  
+                        Tính thời gian chuyển pha: từ Low Temp. đến High Temp.  
+                        Lưu ý: File đầu tiên sẽ được dùng làm file chuẩn để ghép các file khác vào
+
 
                         """,
               )
 
     stat_btn = gr.Button("🚀 Start ")
 
-    result_text = gr.Markdown("### Result will appear here")
+    result_text = gr.Markdown("### Result of Phase Transition Time will appear here")
 
     output_processed_file = gr.File(label="Download Excel")
     
     stat_btn.click(
         run_process_data,
         inputs=[excel_file_p,
-               process_type, low_temp,high_temp],
+               process_type, low_temp,high_temp,time_char1,time_char2,time_dischar1,time_dischar2],
         outputs=[output_processed_file,result_text]
     )
     
