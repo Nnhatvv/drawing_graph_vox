@@ -1,0 +1,613 @@
+# ui/stats_tab.py
+import gradio as gr
+import pandas as pd
+import matplotlib.pyplot as plt
+import os
+import matplotlib.dates as mdates
+from matplotlib.ticker import MaxNLocator # Moved this import here
+import math
+import datetime
+import traceback
+import re
+
+#########
+def calc_daily_overtemp_hours_like_old(
+    df_raw: pd.DataFrame,
+    temp_col: str,
+    threshold: float = -18, 
+    name_col: str = "OverTemp_hours" ,
+):
+    """
+    Tính tổng thời gian mỗi ngày mà nhiệt độ > threshold
+    Returns
+    -------
+    pandas.DataFrame:
+        columns = ["Time", "OverTemp_hours"]
+    """
+    if df_raw.empty:
+        return pd.DataFrame(columns=["Time", name_col])
+
+    if temp_col not in df_raw.columns:
+        raise ValueError(f"Không tìm thấy cột nhiệt độ: {temp_col}")
+
+    df = df_raw.copy()
+
+    # ===== ENSURE DATETIME INDEX =====
+    if not isinstance(df.index, pd.DatetimeIndex):
+        df.index = pd.to_datetime(df.index)
+
+    df["Time"] = pd.to_datetime(df["Time"])
+    df = df.set_index("Time")
+
+
+    df = df.sort_index()
+    df[temp_col] = df[temp_col].ffill()
+
+    # ===== DELTA TIME =====
+    df["dt_sec"] = df.index.to_series().diff().dt.total_seconds()
+
+    # ===== LOGIC GIỐNG CODE CŨ =====
+    prev_over = df[temp_col].shift() > threshold
+    curr_over = df[temp_col] > threshold
+
+    df["over_sec"] = df["dt_sec"].where(prev_over & curr_over, 0)
+
+    # ===== BỎ DÒNG ĐẦU (dt = NaN) =====
+    df = df.iloc[1:]
+
+    # ===== GOM THEO NGÀY =====
+    daily = (
+        df["over_sec"]
+        .groupby(df.index.date)
+        .sum()
+        .reset_index()
+    )
+
+    daily.columns = ["Time", "OverTemp_sec"]
+    daily["Time"] = pd.to_datetime(daily["Time"])
+    daily[name_col] = daily["OverTemp_sec"] / 3600
+
+    return daily[["Time", name_col]]
+def calc_daily_opendoor_hours(
+    df_raw: pd.DataFrame,
+    temp_col: str,
+    threshold: float = -18,
+):
+    """
+    Tính tổng thời gian mỗi ngày mà nhiệt độ > threshold
+    Có thể dùng tính thời gian mở cửa
+    Returns
+    -------
+    pandas.DataFrame:
+        columns = ["Time", "OverTemp_hours"]
+    """
+
+    if df_raw.empty:
+        return pd.DataFrame(columns=["Time", "OverTemp_hours"])
+
+    if temp_col not in df_raw.columns:
+        raise ValueError(f"Không tìm thấy cột nhiệt độ: {temp_col}")
+
+    # ===== Chuẩn bị dữ liệu =====
+
+    df = df_raw.copy()
+    df[temp_col] = df[temp_col].ffill()
+
+    df["Time"] = pd.to_datetime(df["Time"])
+    df = df.set_index("Time")
+    df = df.sort_index()
+
+    # ===== Tính delta time (giây) =====
+    df["dt_sec"] = df.index.to_series().diff().dt.total_seconds()
+
+    # Dòng đầu tiên không có dt → bỏ
+    df = df.iloc[1:]
+
+    # ===== Điều kiện over-temp =====
+    df["is_over"] = df[temp_col] > threshold
+
+    # ===== Chỉ giữ thời gian khi over =====
+    df["over_sec"] = df["dt_sec"].where(df["is_over"], 0)
+
+    # ===== Gom theo ngày =====
+    daily = (
+        df["over_sec"]
+        .groupby(df.index.date)
+        .sum()
+        .reset_index()
+    )
+
+    daily.columns = ["Time", "OverTemp_sec"]
+    daily["Time"] = pd.to_datetime(daily["Time"])
+    daily["Open_hours"] = daily["OverTemp_sec"] / 3600
+
+    return daily[["Time", "Open_hours"]]
+
+
+def count_daily_door_open_events(
+    df_raw: pd.DataFrame,
+    door_col: str,
+):
+    if df_raw.empty:
+        return pd.DataFrame(columns=["Time", "DoorOpen_count"])
+
+    if door_col not in df_raw.columns:
+        raise ValueError(f"Không tìm thấy cột cửa: {door_col}")
+
+    df = df_raw.copy()
+
+    # ===== TIME INDEX =====
+    df["Time"] = pd.to_datetime(df["Time"])
+    df = df.set_index("Time").sort_index()
+
+    # ===== FIX NA CỬA =====
+    df[door_col] = df[door_col].ffill().fillna(0)
+
+    # ===== RISING EDGE =====
+    prev_state = df[door_col].shift()
+    curr_state = df[door_col]
+
+    df["open_event"] = (prev_state == 0) & (curr_state == 1)
+
+    # ===== GOM THEO NGÀY =====
+    daily = (
+        df["open_event"]
+        .groupby(df.index.date)
+        .sum()
+        .reset_index()
+    )
+
+    daily.columns = ["Time", "DoorOpen_count"]
+    daily["Time"] = pd.to_datetime(daily["Time"])
+
+    return daily
+
+def calc_daily_avg_temperature(
+    df_raw: pd.DataFrame,
+    temp_col: str,
+):
+    """
+    Tính nhiệt độ trung bình theo ngày (time-weighted)
+    """
+
+    if df_raw.empty:
+        return pd.DataFrame(columns=["Time", "AvgTemp"])
+
+    if temp_col not in df_raw.columns:
+        raise ValueError(f"Không tìm thấy cột nhiệt độ: {temp_col}")
+
+    df = df_raw.copy()
+
+    # ===== TIME INDEX =====
+    df["Time"] = pd.to_datetime(df["Time"])
+    df = df.set_index("Time").sort_index()
+
+    # ===== FILL NHIỆT ĐỘ =====
+    df[temp_col] = df[temp_col].ffill()
+
+    # ===== DELTA TIME =====
+    df["dt_sec"] = df.index.to_series().diff().dt.total_seconds()
+
+    # bỏ dòng đầu
+    df = df.iloc[1:]
+
+    # ===== TÍNH TRỌNG SỐ =====
+    df["temp_x_time"] = df[temp_col] * df["dt_sec"]
+
+    # ===== GOM THEO NGÀY =====
+    daily = (
+        df
+        .groupby(df.index.date)
+        .agg(
+            TempTime=("temp_x_time", "sum"),
+            TotalTime=("dt_sec", "sum"),
+        )
+        .reset_index()
+    )
+
+    daily["AvgTemp"] = daily["TempTime"] / daily["TotalTime"]
+    daily.rename(columns={"index": "Time"}, inplace=True)
+    daily["Time"] = pd.to_datetime(daily["Time"])
+
+    return daily[["Time", "AvgTemp"]]
+#########
+########### MERGE DATA ###################
+def load_logger_file(file_obj,mode=1):
+    file_path = file_obj #.name
+
+    ext = os.path.splitext(file_path)[1].lower()
+
+    # =========================
+    # CASE 1: FILE .XLS LOGGER
+    # =========================
+    if ext == ".xls":
+        try:
+            df_p = pd.read_csv(
+                file_path,
+                encoding="gbk",      # logger Trung Quốc
+                sep="\t",
+                skiprows=1,
+                na_values=["N/A"],
+                engine="python"
+            )
+
+            # ❗ Bỏ cột đầu tiên (cột thứ tự)
+            df_p = df_p.iloc[:, 1:]
+
+            # 1. ghép ngày + giờ
+            df_p["datetime"] = pd.to_datetime(
+                df_p["日期"].astype(str) + " " + df_p["时间"].astype(str),
+                errors="coerce"
+            )
+
+            df_p = df_p.drop(columns=["日期", "时间"])
+            df_p.insert(0, "datetime", df_p.pop("datetime"))
+
+            # 2. đổi 通道1 → sensor1
+            df_p = df_p.rename(columns=lambda c: re.sub(r"^通道(\d+)$", r"sensor\1", c))
+
+            # 3. ép numeric
+            sensor_columns = [c for c in df_p.columns if c.startswith("sensor")]
+
+            df_p[sensor_columns] = df_p[sensor_columns].apply(
+                pd.to_numeric,
+                errors="coerce"
+            )
+
+            # 4. đánh dấu cột NaN >70%
+            if mode == 1:
+                threshold = 0.70
+                df_p = df_p.rename(columns={
+                    col: f"NaN_{col}" if df_p[col].isna().mean() > threshold else col
+                    for col in df_p.columns
+                })
+
+            df = df_p
+            print("đã xử lý xong")
+
+        except Exception as e:
+            raise RuntimeError(f"Lỗi xử lý file .xls: {e}")
+
+    # =========================
+    # CASE 2: FILE EXCEL
+    # =========================
+    elif ext in [".xlsx", ".xlsm"]:
+        df = pd.read_excel(file_path)
+
+    # =========================
+    # CASE 3: CSV
+    # =========================
+    elif ext == ".csv":
+        try:
+            df = pd.read_excel(file_path)
+        except Exception as e:
+            print("Lỗi: Không phải định dạng Amigo, đọc CSV bình thường")
+            df = pd.read_csv(file_path)
+
+    else:
+        raise ValueError("Định dạng file không hỗ trợ")
+
+    return df
+# ===== tìm cột datetime =====
+def detect_time_column(df):
+        # ===== ưu tiên tên cột phổ biến =====
+        priority_cols = ["datetime", "Datetime", "TIME", "Time", "time","Log Time"]
+        for col in priority_cols:
+            if col in df.columns:
+                df[col] = pd.to_datetime(df[col], errors="coerce")
+                return col
+        # ===== nếu không có thì tự detect =====       
+        for col in df.columns:
+            test = pd.to_datetime(df[col], errors="coerce")
+            ratio = test.notna().mean()
+
+            if ratio > 0.8:
+                df[col] = test
+                return col
+        raise ValueError("Không tìm thấy cột datetime")
+
+def merge_logger_files(file1, file2, output="merged.xlsx", tolerance="5min"):
+    
+    df1 = load_logger_file(file1)
+    df2 = load_logger_file(file2)
+
+    
+    time1 = detect_time_column(df1)
+    print("Detected time column Sheet1:", time1)
+
+    time2 = detect_time_column(df2)
+    print("Detected time column Sheet2:", time2)
+
+    # ===== đổi tên cột thời gian sheet2 =====
+    df2 = df2.rename(columns={time2: "Time2"})
+
+    # ===== sort theo thời gian =====
+    df1 = df1.sort_values(time1)
+    df2 = df2.sort_values("Time2")
+
+    # ===== merge =====
+    out = pd.merge_asof(
+        df1,
+        df2,
+        left_on=time1,
+        right_on="Time2",
+        direction="nearest",
+        tolerance=pd.Timedelta(tolerance),
+        suffixes=("", "_2")
+    )
+
+    # ===== xuất file =====
+    out.to_excel(output, index=False)
+
+    print("Merge xong →", output)
+
+    return out
+################## JOIN DATA #################
+def merge_files_by_time(files, output="join_data.xlsx"):
+
+    dfs = []
+    try:
+        # ===== chuyển object gradio → path =====
+        file_paths = [f.name for f in files]
+
+        # ===== đọc từng file =====
+        for file in file_paths:
+
+            df = load_logger_file(file, mode=2)
+
+            time_col = detect_time_column(df)
+
+            # lấy thời gian đầu tiên
+            first_time = df[time_col].dropna().iloc[0]
+
+            dfs.append((first_time, df))
+
+        # ===== sort theo thời gian đầu =====
+        dfs.sort(key=lambda x: x[0])
+
+        # ===== lấy lại dataframe =====
+        sorted_dfs = [d[1] for d in dfs]
+
+        # ===== ghép =====
+        join = pd.concat(sorted_dfs, ignore_index=True)
+
+        # ===== xuất file =====
+        join.to_excel(output, index=False)
+
+        print("Merge xong →", output)
+    except Exception as e:
+        raise ValueError("Join Error: "+e)
+    return join
+
+############# TRANS TIME ################
+def calc_time_in_range(df, col, low=-1, high=1):
+
+    # đảm bảo datetime đúng định dạng
+    df['datetime'] = pd.to_datetime(df['datetime'])
+
+    # tính khoảng thời gian giữa các mẫu
+    df['dt'] = df['datetime'].diff().dt.total_seconds()
+
+    # điều kiện nhiệt độ
+    mask = (df[col] >= low) & (df[col] <= high)
+
+    # tổng thời gian (seconds)
+    time_in_range = df.loc[mask, 'dt'].sum()
+
+    # # đổi sang giờ phút
+    # hours = int(time_in_range // 3600)
+    # minutes = int((time_in_range % 3600) // 60)
+
+    # print(f"{col}:")
+    # print(f"Total time: {time_in_range:.0f} seconds")
+    # print(f"Minutes: {time_in_range/60:.2f}p - Hour: {hours}h{minutes:02d}p\n")
+
+    return time_in_range
+
+def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,time_char2,time_dischar1,time_dischar2):
+    try:
+        # Chuẩn hóa excel_file
+        temp_dir = "/tmp/temp_csv"
+        os.makedirs(temp_dir, exist_ok=True)
+        excel_path = os.path.join(temp_dir, "processed.xlsx")
+        result_text=None
+
+        if process_type == "Merge Data":
+                try:
+                    if len(excel_file_p) < 2:
+                        raise gr.Error(f"Cần upload ít nhất 2 file")
+
+                    excel_file_single = excel_file_p[0]
+                    excel_file_single2 = excel_file_p[1]
+                    df = merge_logger_files(excel_file_single, excel_file_single2,output=excel_path)
+                    gr.Success("Đã Merge data")
+                    return excel_path,result_text
+                except:
+                            traceback.print_exc()
+                            raise gr.Error(f"Lỗi xử lý copy: {type(e).__name__}: {e}")
+        elif process_type == "Join Data":
+            merge_files_by_time(excel_file_p,excel_path)
+            return excel_path,result_text
+        
+        elif process_type == "Phase Transition Time":
+            df = load_logger_file(excel_file_p[0])
+            try:
+                df['datetime'] = pd.to_datetime(df['datetime'])
+            except:
+                raise gr.Error("Không tìm thấy cột datetime trong dữ liệu")
+                
+            df['dt'] = df['datetime'].diff().dt.total_seconds()
+
+            result_text = "### Result\n"
+
+            for i in range(1, 9):
+                col = f"sensor{i}"
+                if col in df.columns:   # kiểm tra sensor có tồn tại
+                    time_in_range = calc_time_in_range(df, col, low=low_temp, high=high_temp)
+                    time_in_range_min = time_in_range/60
+                    
+                    per1=0
+                    per2=0
+                    
+                    if col == "sensor2" or col == "sensor7":
+                        per1 =( (time_in_range_min -  time_char1)/time_char1 )*100
+                        per2 =( (time_in_range_min -  time_dischar1)/time_dischar1 )*100
+                    elif col == "sensor3" or col == "sensor8":
+                        per1 =( (time_in_range_min -  time_char2)/time_char2 )*100
+                        per2 =( (time_in_range_min -  time_dischar2)/time_dischar2 )*100
+                    
+                    time_string = f"Hour: {int(time_in_range // 3600)}h{int((time_in_range % 3600) // 60):02d}p - Charging Minutes: {time_in_range/60:.0f}p ({per1:.2f}%) | Disharging Minutes: {time_in_range/60:.0f}p ({per2:.2f}%)"
+                    result_text += f"{col.capitalize()}: {time_string}<br>" 
+
+            return None,result_text
+
+
+        # Tạo DataFrame trống
+        df_new = pd.DataFrame()
+        # Ghi ra file Excel trống
+        df_new.to_excel(excel_path, index=False)
+
+        if isinstance(excel_file_p, list):
+            if len(excel_file_p) == 0:
+                raise gr.Error("Chưa chọn file")
+            excel_file_single2 = excel_file_p[0]
+        else:
+            excel_file_single2 = excel_file_p
+
+        df = pd.read_excel(excel_file_single2.name)
+
+        if process_type == "Time over":
+            gr.Info("Đang xử lý dữ liệu Time over")
+    
+            overtemp_df = calc_daily_overtemp_hours_like_old(
+            df_raw=df,
+            temp_col="Nhiệt độ kho đông(temperature_chn1)",
+            threshold=-18,
+            name_col="OverTemp_hours"
+        )
+            # with pd.ExcelWriter(excel_path, engine="openpyxl", mode="a", if_sheet_exists="replace") as writer:
+            #     overtemp_df.to_excel(writer, sheet_name="over_temp", index=False)
+
+            daily_avg_temp_df = calc_daily_avg_temperature(
+            df_raw=df,
+            temp_col="Nhiệt độ kho đông(temperature_chn1)",
+        )
+            final_temp_df = overtemp_df.merge(daily_avg_temp_df, on="Time", how="outer")
+            with pd.ExcelWriter(excel_path, engine="openpyxl", mode="a", if_sheet_exists="replace") as writer:
+                final_temp_df.to_excel(writer, sheet_name="cal_temp", index=False)
+            gr.Success("Đã xử lý dữ liệu Temp")
+
+        elif process_type == "Door":
+            gr.Info("Đang xử lý dữ liệu Door")
+            door_col="Cửa kho đông(magnet_chn2)"
+            df[door_col] = (
+                df[door_col]
+                .astype(str)
+                .str.lower()
+                .map({
+                    "opened": 1,
+                    "closed": 0
+                })
+                .ffill()
+                .fillna(0)
+                .astype(int)
+            )
+
+            overdoor_df = calc_daily_opendoor_hours(
+                df_raw=df,
+                temp_col="Cửa kho đông(magnet_chn2)",  # Nhiệt độ kho đông(temperature_chn1)
+                threshold=0,
+            )
+
+            countdoor_df = count_daily_door_open_events(
+                df_raw=df,
+                door_col="Cửa kho đông(magnet_chn2)",  # Nhiệt độ kho đông(temperature_chn1)
+            )
+            final_door_df = overdoor_df.merge(countdoor_df, on="Time", how="outer")
+            with pd.ExcelWriter(excel_path, engine="openpyxl", mode="a", if_sheet_exists="replace") as writer:
+                final_door_df.to_excel(writer, sheet_name="cal_door", index=False)
+            gr.Success("Đã xử lý dữ liệu Door")
+
+        else:
+            gr.Error("Lỗi chế độ. Vui lòng chọn đúng chế độ xử lý dữ liệu")
+
+    except Exception as e:
+        traceback.print_exc()
+        raise gr.Error(f"Lỗi xử lý CSV: {type(e).__name__}: {e}")
+    return excel_path,result_text
+
+
+def build_stats_tab():
+    
+    gr.Markdown("### 📈 Data Statistics")
+    excel_file_p = gr.File(
+              label="Upload data files (.xlsx, .xls, .csv)",
+              file_types=[".xlsx", ".xls", ".csv"],
+              file_count="multiple"
+            )
+    
+
+    process_type = gr.Radio(
+            ["Time over", "Door", "Merge Data", "Join Data","Phase Transition Time"],
+            value="Phase Transition Time",
+            label="Chế độ xử lý dữ liệu"
+        )
+    with gr.Row("OFF Time Setting"):
+        low_temp = gr.Number(
+                        label="Low Trans. Temp.",
+                        value=-1 )
+        high_temp = gr.Number(
+                      label="High Trans. Temp.",
+                      value=1 )
+        time_char1 = gr.Number(
+                      label="Char. Trans. Time 1",
+                      value=121 )
+        time_dischar1 = gr.Number(
+                      label="Dischar. Trans. Time 1",
+                      value=96 )
+        time_char2 = gr.Number(
+                      label="Char. Trans. Time 2",
+                      value=133 )
+        time_dischar2 = gr.Number(
+                      label="Dischar. Trans. Time 2",
+                      value=72 )
+    with gr.Accordion("ℹ️ Help", open=False):
+        with gr.Row():
+              gr.Markdown(
+                 """
+                        **⏱ Time over**  
+                        Tính tổng thời gian vượt ngưỡng nhiệt độ cho phép. 
+                        Tính nhiệt độ trung bình mỗi ngày 
+                        
+                        **🚪 Door**  
+                        Tính số lần đóng/mở cửa và thời gian mở cửa trong ngày.  
+
+                        **⛘ Merge**  
+                        Gộp các file cùng 1 thời gian lại 1 file.  
+                        Lưu ý: File đầu tiên sẽ được dùng làm file chuẩn để ghép các file khác vào
+
+                        **⛘ Join**  
+                        Nối các file lại thành 1 file theo thứ tự thời gian từ cũ đến mới.  
+
+                        **📈 Phase Transition Time**  
+                        Tính thời gian chuyển pha: từ Low Temp. đến High Temp.  
+                        Tham chiếu bằng [Char. Trans. Time 1],[Char. Trans. Time 2],[Dishar. Trans. Time 1],[Dishar. Trans. Time 2]
+
+
+                        """,
+              )
+
+    stat_btn = gr.Button("🚀 Start ")
+
+    result_text = gr.Markdown("### Result of Phase Transition Time will appear here")
+
+    output_processed_file = gr.File(label="Download Excel")
+    
+    stat_btn.click(
+        run_process_data,
+        inputs=[excel_file_p,
+               process_type, low_temp,high_temp,time_char1,time_char2,time_dischar1,time_dischar2],
+        outputs=[output_processed_file,result_text]
+    )
+    
+    return output_processed_file
