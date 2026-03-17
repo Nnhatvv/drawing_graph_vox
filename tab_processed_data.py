@@ -212,7 +212,7 @@ def calc_daily_avg_temperature(
     return daily[["Time", "AvgTemp"]]
 #########
 ########### MERGE DATA ###################
-def load_logger_file(file_obj):
+def load_logger_file(file_obj,mode=1):
     file_path = file_obj #.name
 
     ext = os.path.splitext(file_path)[1].lower()
@@ -255,11 +255,12 @@ def load_logger_file(file_obj):
             )
 
             # 4. đánh dấu cột NaN >70%
-            threshold = 0.70
-            df_p = df_p.rename(columns={
-                col: f"NaN_{col}" if df_p[col].isna().mean() > threshold else col
-                for col in df_p.columns
-            })
+            if mode == 1:
+                threshold = 0.70
+                df_p = df_p.rename(columns={
+                    col: f"NaN_{col}" if df_p[col].isna().mean() > threshold else col
+                    for col in df_p.columns
+                })
 
             df = df_p
             print("đã xử lý xong")
@@ -287,14 +288,8 @@ def load_logger_file(file_obj):
         raise ValueError("Định dạng file không hỗ trợ")
 
     return df
-
-def merge_logger_files(file1, file2, output="merged.xlsx", tolerance="5min"):
-    
-    df1 = load_logger_file(file1)
-    df2 = load_logger_file(file2)
-
-    # ===== tìm cột datetime =====
-    def detect_time_column(df):
+# ===== tìm cột datetime =====
+def detect_time_column(df):
         # ===== ưu tiên tên cột phổ biến =====
         priority_cols = ["datetime", "Datetime", "TIME", "Time", "time","Log Time"]
         for col in priority_cols:
@@ -311,6 +306,12 @@ def merge_logger_files(file1, file2, output="merged.xlsx", tolerance="5min"):
                 return col
         raise ValueError("Không tìm thấy cột datetime")
 
+def merge_logger_files(file1, file2, output="merged.xlsx", tolerance="5min"):
+    
+    df1 = load_logger_file(file1)
+    df2 = load_logger_file(file2)
+
+    
     time1 = detect_time_column(df1)
     print("Detected time column Sheet1:", time1)
 
@@ -341,7 +342,43 @@ def merge_logger_files(file1, file2, output="merged.xlsx", tolerance="5min"):
     print("Merge xong →", output)
 
     return out
-##########################################
+################## JOIN DATA #################
+def merge_files_by_time(files, output="join_data.xlsx"):
+
+    dfs = []
+    try:
+        # ===== chuyển object gradio → path =====
+        file_paths = [f.name for f in files]
+
+        # ===== đọc từng file =====
+        for file in file_paths:
+
+            df = load_logger_file(file, mode=2)
+
+            time_col = detect_time_column(df)
+
+            # lấy thời gian đầu tiên
+            first_time = df[time_col].dropna().iloc[0]
+
+            dfs.append((first_time, df))
+
+        # ===== sort theo thời gian đầu =====
+        dfs.sort(key=lambda x: x[0])
+
+        # ===== lấy lại dataframe =====
+        sorted_dfs = [d[1] for d in dfs]
+
+        # ===== ghép =====
+        join = pd.concat(sorted_dfs, ignore_index=True)
+
+        # ===== xuất file =====
+        join.to_excel(output, index=False)
+
+        print("Merge xong →", output)
+    except Exception as e:
+        raise ValueError("Join Error: "+e)
+    return join
+
 ############# TRANS TIME ################
 def calc_time_in_range(df, col, low=-1, high=1):
 
@@ -388,6 +425,10 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
                 except:
                             traceback.print_exc()
                             raise gr.Error(f"Lỗi xử lý copy: {type(e).__name__}: {e}")
+        elif process_type == "Join Data":
+            merge_files_by_time(excel_file_p,excel_path)
+            return excel_path,result_text
+        
         elif process_type == "Phase Transition Time":
             df = load_logger_file(excel_file_p[0])
             try:
@@ -507,7 +548,7 @@ def build_stats_tab():
     
 
     process_type = gr.Radio(
-            ["Time over", "Door", "Merge Data","Phase Transition Time"],
+            ["Time over", "Door", "Merge Data", "Join Data","Phase Transition Time"],
             value="Phase Transition Time",
             label="Chế độ xử lý dữ liệu"
         )
@@ -544,6 +585,9 @@ def build_stats_tab():
                         **⛘ Merge**  
                         Gộp các file cùng 1 thời gian lại 1 file.  
                         Lưu ý: File đầu tiên sẽ được dùng làm file chuẩn để ghép các file khác vào
+
+                        **⛘ Join**  
+                        Nối các file lại thành 1 file theo thứ tự thời gian từ cũ đến mới.  
 
                         **📈 Phase Transition Time**  
                         Tính thời gian chuyển pha: từ Low Temp. đến High Temp.  
