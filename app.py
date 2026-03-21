@@ -416,17 +416,30 @@ def run_plot(
 
     if process_mode_value == "VEEVOX" and check_xlsx == 0:
       try:
+        # COLUMN_GROUPS = {
+        #     "Door": ["Cửa kho đông(magnet_chn2)"],
+        #     "Temperature": ["Nhiệt độ kho đông(temperature_chn1)"],
+        #     "Switch": [
+        #         "s1 - Fan(switch_1)",
+        #         "s2 - Heater(switch_2)",
+        #         "s3 - SV(switch_3)"
+        #     ],
+        #     "Power": [
+        #         "Energy Power Import(EPI)",
+        #         "Total Power(P)"
+        #     ]
+        # }
         COLUMN_GROUPS = {
             "Door": ["Cửa kho đông(magnet_chn2)"],
             "Temperature": ["Nhiệt độ kho đông(temperature_chn1)"],
             "Switch": [
-                "s1 - Fan(switch_1)",
-                "s2 - Heater(switch_2)",
-                "s3 - SV(switch_3)"
+                "Trạng Thái Quạt(switch_1)",
+                "Trạng Thái Xả Đá(switch_2)",
+                "Trạng Thái Máy Nén(switch_3)"
             ],
             "Power": [
-                "Energy Power Import(EPI)",
-                "Total Power(P)"
+                "Điện Năng Tiêu Thụ(EPI)",
+                "Công Suất(P)"
             ]
         }
 
@@ -937,14 +950,18 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
               label="Sensor labels 2 (JSON)",
               lines=10,
               value="""{
-                "Cửa kho đông(magnet_chn2)":"Cửa kho đông",
-                "power_consumption": "Power Consumption",
-                "Total Power(P)": "Công suất tiêu thụ",
-                "s1 - Fan(switch_1)": "Chu trình chạy quạt",
-                "s2 - Heater(switch_2)": "Chu trình chạy xả đá",
-                "s3 - SV(switch_3)": "Chu trình chạy máy nén",
-                "Daily consumption": "Công suất (KW)",
-                "Compressor": "Chu trình chạy máy nén"
+                    "Cửa kho đông(magnet_chn2)":"Cửa kho đông",
+                    "power_consumption": "Power Consumption",
+                    "s1 - Fan(switch_1)": "Chu trình chạy quạt",
+                    "s2 - Heater(switch_2)": "Chu trình chạy xả đá",
+                    "s3 - SV(switch_3)": "Chu trình chạy máy nén",
+                    "Compressor": "Chu trình chạy máy nén",
+                    "Daily consumption": "Công suất tiêu thụ",
+                    "Total Power(P)": "Công suất tiêu thụ",
+                    "Công Suất(P)": "Công suất tiêu thụ",
+                    "Trạng Thái Quạt(switch_1)": "Chu trình chạy quạt",
+                    "Trạng Thái Xả Đá(switch_2)": "Chu trình chạy xả đá",
+                    "Trạng Thái Máy Nén(switch_3)": "Chu trình chạy máy nén"
               }"""
         )
             linestyle_input = gr.Textbox(
