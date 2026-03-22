@@ -399,6 +399,10 @@ def run_plot(
     markers_input,
     fontstyle
 ):
+    # Kiểm tra nếu chưa đổi tên người thực hiện thì không cho xử lý
+    if executor_name == "Sửa lại thành tên người thực hiện":
+        raise gr.Error("Vui lòng đổi lại tên người thực hiện")
+    
     clear_files()
     df = None
     grouper = None
