@@ -1,7 +1,7 @@
 {
     "process_mode": "Laboratory",
     "x_type": "Hours",
-    "show_executor": false,
+    "show_executor": true,
     "labels": {
         "sensor1": "Pin lạnh sát vách",
         "sensor2": "Pin lạnh sát trần",
