@@ -305,81 +305,177 @@ def detect_time_column(df):
                 df[col] = test
                 return col
         raise ValueError("Không tìm thấy cột datetime")
+def merge_logger_files(files, output="merged.xlsx", tolerance="5min"):
 
-def merge_logger_files(file1, file2, output="merged.xlsx", tolerance="5min"):
-    
-    df1 = load_logger_file(file1)
-    df2 = load_logger_file(file2)
+    if len(files) < 2:
+        raise ValueError("Cần ít nhất 2 file")
 
-    
-    time1 = detect_time_column(df1)
-    print("Detected time column Sheet1:", time1)
+    # ===== file đầu tiên làm base =====
+    base_path = files[0].name
+    df_base = load_logger_file(base_path)
 
-    time2 = detect_time_column(df2)
-    print("Detected time column Sheet2:", time2)
+    time_base = detect_time_column(df_base)
+    print("Base time column:", time_base)
 
-    # ===== đổi tên cột thời gian sheet2 =====
-    df2 = df2.rename(columns={time2: "Time2"})
+    df_base = df_base.sort_values(time_base)
 
-    # ===== sort theo thời gian =====
-    df1 = df1.sort_values(time1)
-    df2 = df2.sort_values("Time2")
+    # ===== merge từng file tiếp theo =====
+    for i, f in enumerate(files[1:], start=2):
 
-    # ===== merge =====
-    out = pd.merge_asof(
-        df1,
-        df2,
-        left_on=time1,
-        right_on="Time2",
-        direction="nearest",
-        tolerance=pd.Timedelta(tolerance),
-        suffixes=("", "_2")
-    )
+        file_path = f.name
+        df_new = load_logger_file(file_path)
+
+        time_new = detect_time_column(df_new)
+
+        new_time_name = f"Time{i}"
+
+        df_new = df_new.rename(columns={time_new: new_time_name})
+
+        df_new = df_new.sort_values(new_time_name)
+
+        print(f"Merging file {i} → time column:", time_new)
+
+        df_base = pd.merge_asof(
+            df_base,
+            df_new,
+            left_on=time_base,
+            right_on=new_time_name,
+            direction="nearest",
+            tolerance=pd.Timedelta(tolerance),
+            suffixes=("", f"_{i}")
+        )
 
     # ===== xuất file =====
-    out.to_excel(output, index=False)
+    df_base.to_excel(output, index=False)
 
     print("Merge xong →", output)
 
-    return out
+    return df_base
+# def merge_logger_files(file1, file2, output="merged.xlsx", tolerance="5min"):
+    
+#     df1 = load_logger_file(file1)
+#     df2 = load_logger_file(file2)
+
+    
+#     time1 = detect_time_column(df1)
+#     print("Detected time column Sheet1:", time1)
+
+#     time2 = detect_time_column(df2)
+#     print("Detected time column Sheet2:", time2)
+
+#     # ===== đổi tên cột thời gian sheet2 =====
+#     df2 = df2.rename(columns={time2: "Time2"})
+
+#     # ===== sort theo thời gian =====
+#     df1 = df1.sort_values(time1)
+#     df2 = df2.sort_values("Time2")
+
+#     # ===== merge =====
+#     out = pd.merge_asof(
+#         df1,
+#         df2,
+#         left_on=time1,
+#         right_on="Time2",
+#         direction="nearest",
+#         tolerance=pd.Timedelta(tolerance),
+#         suffixes=("", "_2")
+#     )
+
+#     # ===== xuất file =====
+#     out.to_excel(output, index=False)
+
+#     print("Merge xong →", output)
+
+#     return out
 ################## JOIN DATA #################
-def merge_files_by_time(files, output="join_data.xlsx"):
+def get_first_time_fast(file_path):
+    """
+    chỉ đọc vài dòng đầu để lấy thời gian đầu tiên
+    """
+
+    try:
+        df_head = pd.read_excel(file_path, nrows=20)
+    except:
+        df_head = pd.read_csv(file_path, nrows=20)
+
+    time_col = detect_time_column(df_head)
+
+    return df_head[time_col].dropna().iloc[0]
+
+
+def merge_logger_files_fast(files, output="join_data.xlsx"):
+
+    # ===== chuyển object gradio → path =====
+    file_paths = [f.name for f in files]
+
+    file_times = []
+
+    # ===== đọc thời gian đầu tiên mỗi file =====
+    for file_path in file_paths:
+
+        first_time = get_first_time_fast(file_path)
+
+        file_times.append((first_time, file_path))
+
+    # ===== sort file theo thời gian =====
+    file_times.sort(key=lambda x: x[0])
+
+    sorted_files = [f[1] for f in file_times]
 
     dfs = []
-    try:
-        # ===== chuyển object gradio → path =====
-        file_paths = [f.name for f in files]
 
-        # ===== đọc từng file =====
-        for file in file_paths:
+    # ===== load file theo thứ tự đúng =====
+    for file_path in sorted_files:
 
-            df = load_logger_file(file, mode=2)
+        df = load_logger_file(file_path)
+
+        time_col = detect_time_column(df)
+
+        df = df.sort_values(time_col)
+
+        dfs.append(df)
+
+    merged = pd.concat(dfs, ignore_index=True)
+    # ===== xuất file =====
+    merged.to_excel(output, index=False)
+    return merged
+# def merge_files_by_time(files, output="join_data.xlsx"):
+
+#     dfs = []
+#     try:
+#         # ===== chuyển object gradio → path =====
+#         file_paths = [f.name for f in files]
+
+#         # ===== đọc từng file =====
+#         for file in file_paths:
+
+#             df = load_logger_file(file, mode=2)
             
-            time_col = detect_time_column(df)
-            #để đảm bảo thời gian trong từng file luôn đúng thứ tự, tránh lỗi khi logger ghi sai
-            df = df.sort_values(time_col)
+#             time_col = detect_time_column(df)
+#             #để đảm bảo thời gian trong từng file luôn đúng thứ tự, tránh lỗi khi logger ghi sai
+#             df = df.sort_values(time_col)
             
-            # lấy thời gian đầu tiên
-            first_time = df[time_col].dropna().iloc[0]
+#             # lấy thời gian đầu tiên
+#             first_time = df[time_col].dropna().iloc[0]
 
-            dfs.append((first_time, df))
+#             dfs.append((first_time, df))
 
-        # ===== sort theo thời gian đầu =====
-        dfs.sort(key=lambda x: x[0])
+#         # ===== sort theo thời gian đầu =====
+#         dfs.sort(key=lambda x: x[0])
 
-        # ===== lấy lại dataframe =====
-        sorted_dfs = [d[1] for d in dfs]
+#         # ===== lấy lại dataframe =====
+#         sorted_dfs = [d[1] for d in dfs]
 
-        # ===== ghép =====
-        join = pd.concat(sorted_dfs, ignore_index=True)
+#         # ===== ghép =====
+#         join = pd.concat(sorted_dfs, ignore_index=True)
 
-        # ===== xuất file =====
-        join.to_excel(output, index=False)
+#         # ===== xuất file =====
+#         join.to_excel(output, index=False)
 
-        print("Merge xong →", output)
-    except Exception as e:
-        raise ValueError("Join Error: "+e)
-    return join
+#         print("Merge xong →", output)
+#     except Exception as e:
+#         raise ValueError("Join Error: "+e)
+#     return join
 
 ############# TRANS TIME ################
 def calc_time_in_range(df, col, low=-1, high=1):
@@ -405,6 +501,50 @@ def calc_time_in_range(df, col, low=-1, high=1):
     # print(f"Minutes: {time_in_range/60:.2f}p - Hour: {hours}h{minutes:02d}p\n")
 
     return time_in_range
+############## CHECK TIME ##################
+from openpyxl import load_workbook
+from openpyxl.styles import PatternFill
+
+
+def highlight_time_gaps(df, time_col="datetime", output="checked.xlsx", interval="10min"):
+
+    df = df.copy()
+
+    # đảm bảo datetime
+    df[time_col] = pd.to_datetime(df[time_col], errors="coerce")
+
+    # tính khoảng cách thời gian
+    df["_diff"] = df[time_col].diff()
+
+    expected = pd.Timedelta(interval)
+
+    # đánh dấu dòng lỗi
+    df["_bad"] = df["_diff"] != expected
+
+    # dòng đầu không cần check
+    df.loc[df.index[0], "_bad"] = False
+
+    # xuất excel
+    df.drop(columns=["_diff", "_bad"]).to_excel(output, index=False)
+
+    # ===== tô đỏ các dòng lỗi =====
+    wb = load_workbook(output)
+    ws = wb.active
+
+    red_fill = PatternFill(start_color="FF9999",
+                           end_color="FF9999",
+                           fill_type="solid")
+
+    for i, bad in enumerate(df["_bad"], start=2):  # start=2 vì row1 là header
+        if bad:
+            for cell in ws[i]:
+                cell.fill = red_fill
+
+    wb.save(output)
+
+    print("File đã kiểm tra:", output)
+
+    return df
 
 def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,time_char2,time_dischar1,time_dischar2):
     try:
@@ -415,20 +555,23 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
         result_text=None
 
         if process_type == "Merge Data":
-                try:
-                    if len(excel_file_p) < 2:
-                        raise gr.Error(f"Cần upload ít nhất 2 file")
+            merge_logger_files(excel_file_p, output=excel_path)
+            return excel_path,result_text
+                # try:
+                #     if len(excel_file_p) < 2:
+                #         raise gr.Error(f"Cần upload ít nhất 2 file")
 
-                    excel_file_single = excel_file_p[0]
-                    excel_file_single2 = excel_file_p[1]
-                    df = merge_logger_files(excel_file_single, excel_file_single2,output=excel_path)
-                    gr.Success("Đã Merge data")
-                    return excel_path,result_text
-                except:
-                            traceback.print_exc()
-                            raise gr.Error(f"Lỗi xử lý copy: {type(e).__name__}: {e}")
+                #     excel_file_single = excel_file_p[0]
+                #     excel_file_single2 = excel_file_p[1]
+                #     df = merge_logger_files(excel_file_single, excel_file_single2,output=excel_path)
+                #     gr.Success("Đã Merge data")
+                #     return excel_path,result_text
+                # except:
+                #             traceback.print_exc()
+                #             raise gr.Error(f"Lỗi xử lý copy: {type(e).__name__}: {e}")
         elif process_type == "Join Data":
-            merge_files_by_time(excel_file_p,excel_path)
+            #merge_files_by_time(excel_file_p,excel_path)
+            merge_logger_files_fast(excel_file_p,excel_path)
             return excel_path,result_text
         
         elif process_type == "Phase Transition Time":
@@ -462,7 +605,27 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
                     result_text += f"{col.capitalize()}: {time_string}<br>" 
 
             return None,result_text
+        elif process_type == "Check Time":
+            if isinstance(excel_file_p, list):
+                if len(excel_file_p) == 0:
+                    raise gr.Error("Chưa chọn file")
+                excel_file_single2 = excel_file_p[0]
+            else:
+                excel_file_single2 = excel_file_p
 
+            df = pd.read_excel(excel_file_single2.name)
+
+            time_col_check = detect_time_column(df)
+
+            excel_path="checked.xlsx"
+            highlight_time_gaps(
+                df,
+                time_col=time_col_check,
+                interval="10min",
+                output=excel_path
+            )
+
+            return excel_path,result_text
 
         # Tạo DataFrame trống
         df_new = pd.DataFrame()
@@ -550,7 +713,7 @@ def build_stats_tab():
     
 
     process_type = gr.Radio(
-            ["Time over", "Door", "Merge Data", "Join Data","Phase Transition Time"],
+            ["Time over", "Door", "Merge Data", "Join Data","Phase Transition Time","Check Time"],
             value="Phase Transition Time",
             label="Chế độ xử lý dữ liệu"
         )
