@@ -354,9 +354,11 @@ def merge_files_by_time(files, output="join_data.xlsx"):
         for file in file_paths:
 
             df = load_logger_file(file, mode=2)
-
+            
             time_col = detect_time_column(df)
-
+            #để đảm bảo thời gian trong từng file luôn đúng thứ tự, tránh lỗi khi logger ghi sai
+            df = df.sort_values(time_col)
+            
             # lấy thời gian đầu tiên
             first_time = df[time_col].dropna().iloc[0]
 
