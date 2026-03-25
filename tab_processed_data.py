@@ -9,6 +9,8 @@ import math
 import datetime
 import traceback
 import re
+from openpyxl import load_workbook
+from openpyxl.styles import PatternFill
 
 #########
 def calc_daily_overtemp_hours_like_old(
@@ -462,13 +464,13 @@ def calc_time_in_range(df, col, low=-1, high=1):
 
     return time_in_range
 ############## CHECK TIME ###############
-from openpyxl import load_workbook
-from openpyxl.styles import PatternFill
 
-def highlight_time_gaps(df, time_col="datetime", output="checked.xlsx", interval=10):
+def highlight_time_gaps(files, output="checked.xlsx", interval=10):
 
-    df = df.copy()
+    base_path = files[0].name
+    df = load_logger_file(base_path)
 
+    time_col = detect_time_column(df)
     # đảm bảo datetime
     df[time_col] = pd.to_datetime(df[time_col], errors="coerce")
 
@@ -562,21 +564,9 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
 
             return None,result_text
         elif process_type == "Check Time":
-            if isinstance(excel_file_p, list):
-                if len(excel_file_p) == 0:
-                    raise gr.Error("Chưa chọn file")
-                excel_file_single2 = excel_file_p[0]
-            else:
-                excel_file_single2 = excel_file_p
-
-            df = pd.read_excel(excel_file_single2.name)
-
-            time_col_check = detect_time_column(df)
-
             excel_path="checked.xlsx"
             highlight_time_gaps(
-                df,
-                time_col=time_col_check,
+                excel_file_p,
                 interval=time_diff,
                 output=excel_path
             )
@@ -697,7 +687,7 @@ def build_stats_tab():
                       label="Time diff for \"Check Time\"",
                       minimum=1,
                       value=10 )
-    is_fill_checked = gr.Checkbox(label="Filled empty data for 'Phase Transition Time'", value=True)
+    is_fill_checked = gr.Checkbox(label="[Phase Transition Time] Fill in the data if any rows are missing", value=True)
     with gr.Accordion("ℹ️ Help", open=False):
         with gr.Row():
               gr.Markdown(
