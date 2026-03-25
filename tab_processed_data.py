@@ -212,7 +212,7 @@ def calc_daily_avg_temperature(
     return daily[["Time", "AvgTemp"]]
 #########
 ########### MERGE DATA ###################
-def load_logger_file(file_obj,mode=1):
+def load_logger_file(file_obj,mode=1, nrows=None):
     file_path = file_obj #.name
 
     ext = os.path.splitext(file_path)[1].lower()
@@ -228,7 +228,8 @@ def load_logger_file(file_obj,mode=1):
                 sep="\t",
                 skiprows=1,
                 na_values=["N/A"],
-                engine="python"
+                engine="python",
+                nrows=nrows
             )
 
             # ❗ Bỏ cột đầu tiên (cột thứ tự)
@@ -254,9 +255,9 @@ def load_logger_file(file_obj,mode=1):
                 errors="coerce"
             )
 
-            # 4. đánh dấu cột NaN >70%
+            # 4. đánh dấu cột NaN >75%
             if mode == 1:
-                threshold = 0.70
+                threshold = 0.75
                 df_p = df_p.rename(columns={
                     col: f"NaN_{col}" if df_p[col].isna().mean() > threshold else col
                     for col in df_p.columns
@@ -351,57 +352,16 @@ def merge_logger_files(files, output="merged.xlsx", tolerance="5min"):
     print("Merge xong →", output)
 
     return df_base
-# def merge_logger_files(file1, file2, output="merged.xlsx", tolerance="5min"):
-    
-#     df1 = load_logger_file(file1)
-#     df2 = load_logger_file(file2)
 
-    
-#     time1 = detect_time_column(df1)
-#     print("Detected time column Sheet1:", time1)
-
-#     time2 = detect_time_column(df2)
-#     print("Detected time column Sheet2:", time2)
-
-#     # ===== đổi tên cột thời gian sheet2 =====
-#     df2 = df2.rename(columns={time2: "Time2"})
-
-#     # ===== sort theo thời gian =====
-#     df1 = df1.sort_values(time1)
-#     df2 = df2.sort_values("Time2")
-
-#     # ===== merge =====
-#     out = pd.merge_asof(
-#         df1,
-#         df2,
-#         left_on=time1,
-#         right_on="Time2",
-#         direction="nearest",
-#         tolerance=pd.Timedelta(tolerance),
-#         suffixes=("", "_2")
-#     )
-
-#     # ===== xuất file =====
-#     out.to_excel(output, index=False)
-
-#     print("Merge xong →", output)
-
-#     return out
 ################## JOIN DATA #################
 def get_first_time_fast(file_path):
     """
     chỉ đọc vài dòng đầu để lấy thời gian đầu tiên
     """
-
-    try:
-        df_head = pd.read_excel(file_path, nrows=20)
-    except:
-        df_head = pd.read_csv(file_path, nrows=20)
-
+    df_head = load_logger_file(file_path, mode=2, nrows=20)
     time_col = detect_time_column(df_head)
 
     return df_head[time_col].dropna().iloc[0]
-
 
 def merge_logger_files_fast(files, output="join_data.xlsx"):
 
@@ -427,7 +387,7 @@ def merge_logger_files_fast(files, output="join_data.xlsx"):
     # ===== load file theo thứ tự đúng =====
     for file_path in sorted_files:
 
-        df = load_logger_file(file_path)
+        df = load_logger_file(file_path, mode=2)
 
         time_col = detect_time_column(df)
 
@@ -501,12 +461,11 @@ def calc_time_in_range(df, col, low=-1, high=1):
     # print(f"Minutes: {time_in_range/60:.2f}p - Hour: {hours}h{minutes:02d}p\n")
 
     return time_in_range
-############## CHECK TIME ##################
+############## CHECK TIME ###############
 from openpyxl import load_workbook
 from openpyxl.styles import PatternFill
 
-
-def highlight_time_gaps(df, time_col="datetime", output="checked.xlsx", interval="10min"):
+def highlight_time_gaps(df, time_col="datetime", output="checked.xlsx", interval=10):
 
     df = df.copy()
 
@@ -516,7 +475,9 @@ def highlight_time_gaps(df, time_col="datetime", output="checked.xlsx", interval
     # tính khoảng cách thời gian
     df["_diff"] = df[time_col].diff()
 
-    expected = pd.Timedelta(interval)
+    #
+    interval_str = f'{interval}min'
+    expected = pd.Timedelta(interval_str)
 
     # đánh dấu dòng lỗi
     df["_bad"] = df["_diff"] != expected
@@ -546,7 +507,9 @@ def highlight_time_gaps(df, time_col="datetime", output="checked.xlsx", interval
 
     return df
 
-def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,time_char2,time_dischar1,time_dischar2):
+############## RUN ###############
+def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,time_char2,time_dischar1,time_dischar2
+                     ,is_fill_checked,time_diff):
     try:
         # Chuẩn hóa excel_file
         temp_dir = "/tmp/temp_csv"
@@ -557,18 +520,7 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
         if process_type == "Merge Data":
             merge_logger_files(excel_file_p, output=excel_path)
             return excel_path,result_text
-                # try:
-                #     if len(excel_file_p) < 2:
-                #         raise gr.Error(f"Cần upload ít nhất 2 file")
 
-                #     excel_file_single = excel_file_p[0]
-                #     excel_file_single2 = excel_file_p[1]
-                #     df = merge_logger_files(excel_file_single, excel_file_single2,output=excel_path)
-                #     gr.Success("Đã Merge data")
-                #     return excel_path,result_text
-                # except:
-                #             traceback.print_exc()
-                #             raise gr.Error(f"Lỗi xử lý copy: {type(e).__name__}: {e}")
         elif process_type == "Join Data":
             #merge_files_by_time(excel_file_p,excel_path)
             merge_logger_files_fast(excel_file_p,excel_path)
@@ -580,7 +532,11 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
                 df['datetime'] = pd.to_datetime(df['datetime'])
             except:
                 raise gr.Error("Không tìm thấy cột datetime trong dữ liệu")
-                
+
+            # lấp các ô trống
+            if is_fill_checked == True:
+                df= df.ffill() 
+
             df['dt'] = df['datetime'].diff().dt.total_seconds()
 
             result_text = "### Result\n"
@@ -621,7 +577,7 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
             highlight_time_gaps(
                 df,
                 time_col=time_col_check,
-                interval="10min",
+                interval=time_diff,
                 output=excel_path
             )
 
@@ -736,6 +692,12 @@ def build_stats_tab():
         time_dischar2 = gr.Number(
                       label="Dischar. Trans. Time 2",
                       value=72 )
+        
+    time_diff = gr.Number(
+                      label="Time diff for \"Check Time\"",
+                      minimum=1,
+                      value=10 )
+    is_fill_checked = gr.Checkbox(label="Filled empty data for 'Phase Transition Time'", value=True)
     with gr.Accordion("ℹ️ Help", open=False):
         with gr.Row():
               gr.Markdown(
@@ -757,7 +719,10 @@ def build_stats_tab():
                         **📈 Phase Transition Time**  
                         Tính thời gian chuyển pha: từ Low Temp. đến High Temp.  
                         Tham chiếu bằng [Char. Trans. Time 1],[Char. Trans. Time 2],[Dishar. Trans. Time 1],[Dishar. Trans. Time 2]
-
+                        
+                        **⏱️ Check Time**  
+                        Kiểm tra dữ liệu thời gian có bị lỗi đoạn nào không. 
+                        Nếu thời gian khác Time diff thì sẽ bôi đỏ hàng đó
 
                         """,
               )
@@ -771,7 +736,8 @@ def build_stats_tab():
     stat_btn.click(
         run_process_data,
         inputs=[excel_file_p,
-               process_type, low_temp,high_temp,time_char1,time_char2,time_dischar1,time_dischar2],
+               process_type, low_temp,high_temp,time_char1,time_char2,time_dischar1,time_dischar2
+               ,is_fill_checked,time_diff],
         outputs=[output_processed_file,result_text]
     )
     
