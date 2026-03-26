@@ -465,53 +465,124 @@ def calc_time_in_range(df, col, low=-1, high=1):
     return time_in_range
 ############## CHECK TIME ###############
 
-def highlight_time_gaps(files, output="checked.xlsx", interval=10):
+# def highlight_time_gaps(files, output="checked.xlsx", interval=10):
+
+#     base_path = files[0].name
+#     df = load_logger_file(base_path)
+
+#     time_col = detect_time_column(df)
+#     # đảm bảo datetime
+#     df[time_col] = pd.to_datetime(df[time_col], errors="coerce")
+
+#     # tính khoảng cách thời gian
+#     df["_diff"] = df[time_col].diff()
+
+#     #
+#     interval_str = f'{interval}min'
+#     expected = pd.Timedelta(interval_str)
+
+#     # đánh dấu dòng lỗi
+#     df["_bad"] = df["_diff"] != expected
+
+#     # dòng đầu không cần check
+#     df.loc[df.index[0], "_bad"] = False
+
+#     # xuất excel
+#     df.drop(columns=["_diff", "_bad"]).to_excel(output, index=False)
+
+#     # ===== tô đỏ các dòng lỗi =====
+#     wb = load_workbook(output)
+#     ws = wb.active
+
+#     red_fill = PatternFill(start_color="FF9999",
+#                            end_color="FF9999",
+#                            fill_type="solid")
+
+#     for i, bad in enumerate(df["_bad"], start=2):  # start=2 vì row1 là header
+#         if bad:
+#             for cell in ws[i]:
+#                 cell.fill = red_fill
+
+#     wb.save(output)
+
+#     print("File đã kiểm tra:", output)
+
+#     return df
+# from openpyxl import load_workbook
+# from openpyxl.styles import PatternFill
+# import pandas as pd
+def highlight_time_gaps(files, output="checked.xlsx", interval=10,time_data_type="A-Z"):
 
     base_path = files[0].name
     df = load_logger_file(base_path)
 
     time_col = detect_time_column(df)
+
     # đảm bảo datetime
     df[time_col] = pd.to_datetime(df[time_col], errors="coerce")
 
-    # tính khoảng cách thời gian
+    # ===== tính khoảng cách =====
     df["_diff"] = df[time_col].diff()
+    
+    if time_data_type == "Z-A":
+        expected = pd.Timedelta(f"-{interval}min")
+        df["_reset"] = df["_diff"] > pd.Timedelta(0)         # logger reset time
+    else: 
+        expected = pd.Timedelta(f"{interval}min")
+        df["_reset"] = df["_diff"] < pd.Timedelta(0)         # logger reset time
 
-    #
-    interval_str = f'{interval}min'
-    expected = pd.Timedelta(interval_str)
+    # ===== detect lỗi =====
+    # tolerance = pd.Timedelta("5s")
+    # df["_missing"] = df["_diff"] != expected        # sai timestamp
+    tolerance = pd.Timedelta("5s")
 
-    # đánh dấu dòng lỗi
-    df["_bad"] = df["_diff"] != expected
+    df["_duplicate"] = df["_diff"] == pd.Timedelta(0)    # trùng timestamp
 
-    # dòng đầu không cần check
-    df.loc[df.index[0], "_bad"] = False
+    df["_missing"] = (
+    (abs(df["_diff"] - expected) > tolerance) &
+    (~df["_duplicate"]) &
+    (~df["_reset"])
+)
+    
 
-    # xuất excel
-    df.drop(columns=["_diff", "_bad"]).to_excel(output, index=False)
+    # dòng đầu không check
+    df.loc[df.index[0], ["_missing","_duplicate","_reset"]] = False
 
-    # ===== tô đỏ các dòng lỗi =====
+    # ===== xuất excel =====
+    df.drop(columns=["_diff","_missing","_duplicate","_reset"]).to_excel(output, index=False)
+
     wb = load_workbook(output)
     ws = wb.active
 
-    red_fill = PatternFill(start_color="FF9999",
-                           end_color="FF9999",
-                           fill_type="solid")
+    # ===== màu =====
+    red_fill = PatternFill(start_color="FF9999", end_color="FF9999", fill_type="solid")      # missing
+    yellow_fill = PatternFill(start_color="FFF59D", end_color="FFF59D", fill_type="solid")  # duplicate
+    purple_fill = PatternFill(start_color="D1C4E9", end_color="D1C4E9", fill_type="solid")  # reset
 
-    for i, bad in enumerate(df["_bad"], start=2):  # start=2 vì row1 là header
-        if bad:
-            for cell in ws[i]:
-                cell.fill = red_fill
+    for i in range(len(df)):
+
+        row = i + 2  # excel row
+
+        if df["_duplicate"].iloc[i]:
+            fill = yellow_fill
+        elif df["_reset"].iloc[i]:
+            fill = purple_fill
+        elif df["_missing"].iloc[i]:
+            fill = red_fill
+        else:
+            continue
+
+        for cell in ws[row]:
+            cell.fill = fill
 
     wb.save(output)
 
     print("File đã kiểm tra:", output)
 
     return df
-
 ############## RUN ###############
 def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,time_char2,time_dischar1,time_dischar2
-                     ,is_fill_checked,time_diff):
+                     ,is_fill_checked,time_diff,time_data_type):
     try:
         # Chuẩn hóa excel_file
         temp_dir = "/tmp/temp_csv"
@@ -568,7 +639,8 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
             highlight_time_gaps(
                 excel_file_p,
                 interval=time_diff,
-                output=excel_path
+                output=excel_path,
+                time_data_type=time_data_type
             )
 
             return excel_path,result_text
@@ -682,11 +754,16 @@ def build_stats_tab():
         time_dischar2 = gr.Number(
                       label="Dischar. Trans. Time 2",
                       value=72 )
-        
-    time_diff = gr.Number(
-                      label="Time diff for \"Check Time\"",
+    with gr.Row():    
+        time_diff = gr.Number(
+                      label="Time diff (min) for \"Check Time\"",
                       minimum=1,
                       value=10 )
+        time_data_type = gr.Radio(
+            ["A-Z", "Z-A"],
+            value="A-Z",
+            label="File data sorting method"
+        )
     is_fill_checked = gr.Checkbox(label="[Phase Transition Time] Fill in the data if any rows are missing", value=True)
     with gr.Accordion("ℹ️ Help", open=False):
         with gr.Row():
@@ -712,7 +789,9 @@ def build_stats_tab():
                         
                         **⏱️ Check Time**  
                         Kiểm tra dữ liệu thời gian có bị lỗi đoạn nào không. 
-                        Nếu thời gian khác Time diff thì sẽ bôi đỏ hàng đó
+                        🔴 đỏ	Missing timestamp (bị mất dữ liệu)
+                        🟡 vàng	Duplicate timestamp
+                        🟣 tím	Logger reset time (thời gian bị quay ngược)
 
                         """,
               )
@@ -727,7 +806,7 @@ def build_stats_tab():
         run_process_data,
         inputs=[excel_file_p,
                process_type, low_temp,high_temp,time_char1,time_char2,time_dischar1,time_dischar2
-               ,is_fill_checked,time_diff],
+               ,is_fill_checked,time_diff,time_data_type],
         outputs=[output_processed_file,result_text]
     )
     
