@@ -352,7 +352,8 @@ def ve_bieu_do(
     except Exception as e:
       raise gr.Warning(f"Lỗi: {e}")
 
-    img_path = f"{file_stub}_{mode_label}.png"
+    #img_path = f"{file_stub}_{mode_label}.png" 
+    img_path = f"{graph_title}.png"
     plt.savefig(img_path, dpi=300, bbox_inches="tight")
     plt.close()
 
