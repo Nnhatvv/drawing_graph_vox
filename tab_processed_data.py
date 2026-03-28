@@ -534,22 +534,36 @@ def highlight_time_gaps(files, output="checked.xlsx", interval=10,time_data_type
     # ===== detect lỗi =====
     # tolerance = pd.Timedelta("5s")
     # df["_missing"] = df["_diff"] != expected        # sai timestamp
+
+    # lệch hơn 1 day
+    long_gap = pd.Timedelta("1D")
+
+    df["_long_missing"] = (
+        abs(df["_diff"]) > long_gap
+    )
+
     tolerance = pd.Timedelta("5s")
 
     df["_duplicate"] = df["_diff"] == pd.Timedelta(0)    # trùng timestamp
 
+#     df["_missing"] = (
+#     (abs(df["_diff"] - expected) > tolerance) &
+#     (~df["_duplicate"]) &
+#     (~df["_reset"])
+# )
     df["_missing"] = (
     (abs(df["_diff"] - expected) > tolerance) &
     (~df["_duplicate"]) &
-    (~df["_reset"])
+    (~df["_reset"]) &
+    (~df["_long_missing"])
 )
     
 
     # dòng đầu không check
-    df.loc[df.index[0], ["_missing","_duplicate","_reset"]] = False
+    df.loc[df.index[0], ["_long_missing","_missing","_duplicate","_reset"]] = False
 
     # ===== xuất excel =====
-    df.drop(columns=["_diff","_missing","_duplicate","_reset"]).to_excel(output, index=False)
+    df.drop(columns=["_long_missing","_diff","_missing","_duplicate","_reset"]).to_excel(output, index=False)
 
     wb = load_workbook(output)
     ws = wb.active
@@ -559,6 +573,10 @@ def highlight_time_gaps(files, output="checked.xlsx", interval=10,time_data_type
     yellow_fill = PatternFill(start_color="FFF59D", end_color="FFF59D", fill_type="solid")  # duplicate
     purple_fill = PatternFill(start_color="D1C4E9", end_color="D1C4E9", fill_type="solid")  # reset
 
+    orange_fill = PatternFill(start_color="FFCC80",
+                          end_color="FFCC80",
+                          fill_type="solid")
+    
     for i in range(len(df)):
 
         row = i + 2  # excel row
@@ -567,8 +585,10 @@ def highlight_time_gaps(files, output="checked.xlsx", interval=10,time_data_type
             fill = yellow_fill
         elif df["_reset"].iloc[i]:
             fill = purple_fill
-        elif df["_missing"].iloc[i]:
+        elif df["_long_missing"].iloc[i]:
             fill = red_fill
+        elif df["_missing"].iloc[i]:
+            fill = orange_fill
         else:
             continue
 
@@ -789,9 +809,11 @@ def build_stats_tab():
                         
                         **⏱️ Check Time**  
                         Kiểm tra dữ liệu thời gian có bị lỗi đoạn nào không. 
-                        🔴 đỏ	Missing timestamp (bị mất dữ liệu)
-                        🟡 vàng	Duplicate timestamp
-                        🟣 tím	Logger reset time (thời gian bị quay ngược)
+                        
+                        🔴 Đỏ  Missing > 1 ngày
+                        🟠 Cam	Missing timestamp (bị mất dữ liệu)
+                        🟡 Vàng	Duplicate timestamp
+                        🟣 Tím	Logger reset time (thời gian bị quay ngược)
 
                         """,
               )
