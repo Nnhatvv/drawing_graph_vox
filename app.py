@@ -435,7 +435,7 @@ def run_plot(
         #     ]
         # }
         COLUMN_GROUPS = {
-            "Door": ["Cửa kho đông(magnet_chn2)"],
+            "Door": ["Trạng Thái Cửa Kho Đông(magnet_chn2)"],
             "Temperature": ["Nhiệt độ kho đông(temperature_chn1)"],
             "Switch": [
                 "Trạng Thái Quạt(switch_1)",
@@ -955,7 +955,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
               label="Sensor labels 2 (JSON)",
               lines=10,
               value="""{
-                    "Cửa kho đông(magnet_chn2)":"Cửa kho đông",
+                    "Trạng Thái Cửa Kho Đông(magnet_chn2)":"Cửa kho đông",
                     "power_consumption": "Power Consumption",
                     "s1 - Fan(switch_1)": "Chu trình chạy quạt",
                     "s2 - Heater(switch_2)": "Chu trình chạy xả đá",
