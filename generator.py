@@ -94,7 +94,7 @@ def extract_off_periods(
     df_raw,
     power_threshold=1,
     min_duration_min=10,
-    power_cols=("Total Power(P)", "Daily consumption"),
+    power_cols=("Công Suất(P)","Total Power(P)", "Daily consumption"),
 ):
     """
     Trả về danh sách các khoảng OFF từ dữ liệu gốc
