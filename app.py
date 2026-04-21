@@ -977,7 +977,7 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
             markers_input = gr.Textbox(
               label="Markers (TEXT)",
               lines=1,
-              value=""""None", "o", "s", "^", "v", "D", "x", "*", "+" """
+              value=""""None", "o", "None", "None", "v", "D", "x", "*", "+" """
         )
 
         run_btn = gr.Button("🚀 Run")
