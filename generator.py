@@ -11,7 +11,7 @@ def images_to_pptx_from_paths(
     image_paths,
     output_path,
     add_title=False,
-    title_regex=r"Charging\s+(\d{4})-(\d{2})-(\d{2})",
+    title_regex=r"(\d{4})-(\d{2})-(\d{2})$", # r"Charging\s+(\d{4})-(\d{2})-(\d{2})",
     default_title="BIỂU ĐỒ",
 ):
     """
