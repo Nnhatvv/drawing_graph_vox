@@ -22,6 +22,7 @@ import ast
 
 BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
+
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
@@ -1034,5 +1035,11 @@ with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
       # ===== TAB 2 =====
       with gr.Tab("📈 Analyst"):
         build_stats_tab()
+        # ===== TAB 3 =====
+      try:
+        with gr.Tab("📈 Energy"):
+          build_consumption_tab()
+      except:
+        print("No energy tab")
 
 demo.launch()
