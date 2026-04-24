@@ -412,6 +412,7 @@ def update_excel_on_drive(file_id, df_consumption, creds):
     upload_excel(file_id, updated_file, creds)
 
     print("✅ Đã cập nhật file thành công!")
+    gr.Success("✅ Đã cập nhật file thành công!")
 
 
 def get_creds():
@@ -454,7 +455,7 @@ def run_comsumption_data(excel_file_consumption,customer_option):
 
     creds = get_creds()
     update_excel_on_drive(file_id, consumption_df, creds)
-    gr.Success("Đã cập nhật dữ liệu lên Sheet")
+    
     return "output.xlsx"
 
 def build_consumption_tab():
