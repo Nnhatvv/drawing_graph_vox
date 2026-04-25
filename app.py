@@ -817,11 +817,14 @@ def run_plot(
 
 
 # ===================== GRADIO UI =====================
-with gr.Blocks(title="Thermal Experiment Plotter",css=""".gradio-container {
-                        margin: auto;
-                    }
-                    """) as demo:
-    #max-width: 1300px;
+with gr.Blocks(title="Thermal Experiment Plotter"
+                    ) as demo:
+    
+               # ,css=""".gradio-container {
+               #          max-width: 1300px;
+               #          margin: auto;
+               #      } """
+    
     gr.Markdown("## 📊 Thermal Experiment Visualization - VOX Cool")
     with gr.Tabs():
       # ===== TAB 1 =====
