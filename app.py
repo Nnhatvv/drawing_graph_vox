@@ -355,6 +355,10 @@ def ve_bieu_do(
       raise gr.Warning(f"Lỗi: {e}")
 
     #img_path = f"{file_stub}_{mode_label}.png" 
+    if graph_title == "":
+        now = datetime.now()
+        graph_title = now.strftime("Empty title %Y-%m-%d %H-%M-%S")
+        
     img_path = f"{graph_title}.png"
     plt.savefig(img_path, dpi=300, bbox_inches="tight")
     plt.close()
