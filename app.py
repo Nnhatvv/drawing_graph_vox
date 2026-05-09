@@ -356,7 +356,7 @@ def ve_bieu_do(
 
     #img_path = f"{file_stub}_{mode_label}.png" 
     if graph_title == "":
-        now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+        now = datetime.datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
         graph_title = now.strftime("unnamed chart %Y-%m-%d %H-%M-%S")
         
     img_path = f"{graph_title}.png"
