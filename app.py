@@ -126,6 +126,8 @@ def ve_bieu_do(
     front_size_legend = font_param["legend"]
     plot_graph_width_def = font_param["plot_width"]
     fontweight_def= font_param["fontweight"]
+    labelpad_x_title=font_param["labelpad_x_title"]
+    labelpad_y_title=font_param["labelpad_y_title"]
 
     mpl.rcParams["font.family"] = font_param["fontstyle"] #"Times New Roman"
 
@@ -172,9 +174,9 @@ def ve_bieu_do(
         ax1.xaxis.set_major_locator(mdates.AutoDateLocator())
         plt.setp(ax1.xaxis.get_majorticklabels(), rotation=90)
     if x_axis_title != "Default":
-      ax1.set_xlabel(x_axis_title, fontweight=fontweight_def, fontsize=front_size_label)
+      ax1.set_xlabel(x_axis_title, fontweight=fontweight_def, fontsize=front_size_label,labelpad=labelpad_x_title)
     else:
-      ax1.set_xlabel(x_axis_title_default, fontweight=fontweight_def, fontsize=front_size_label )
+      ax1.set_xlabel(x_axis_title_default, fontweight=fontweight_def, fontsize=front_size_label,labelpad=labelpad_y_title )
 
     # -------- Plot sensors --------
 
@@ -404,7 +406,9 @@ def run_plot(
     line_style,
     linestyle_input,
     markers_input,
-    fontstyle
+    fontstyle,
+    labelpad_x_title,
+    labelpad_y_title
 ):
     # Kiểm tra nếu chưa đổi tên người thực hiện thì không cho xử lý
     if show_executor == True and executor_name == "Sửa lại thành tên người thực hiện":
@@ -689,7 +693,9 @@ def run_plot(
     "line_style": line_style,
     "linestyle_input_list": linestyle_list,
     "markers_input_list" : markers_list,
-    "fontstyle":fontstyle
+    "fontstyle":fontstyle,
+    "labelpad_x_title":labelpad_x_title
+    "labelpad_y_title":labelpad_y_title
 }
 
     # ==========================================================
@@ -924,6 +930,14 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                       label="Legend Graph size",
                       minimum=1,
                       value=12 )
+                labelpad_x_title = gr.Number(
+                      label="labelpad X title",
+                      minimum=0,
+                      value=15 )
+                labelpad_y_title= gr.Number(
+                      label="labelpad Y title",
+                      minimum=0,
+                      value=15 )
                 plot_graph_width = gr.Number(
                       label="Plot Graph width",
                       minimum=1,
@@ -1036,7 +1050,9 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                 line_style,
                 linestyle_input,
                 markers_input,
-                fontstyle
+                fontstyle,
+                labelpad_x_title,
+                labelpad_y_title
             ],
             outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
         )
