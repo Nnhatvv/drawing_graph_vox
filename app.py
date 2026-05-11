@@ -694,7 +694,7 @@ def run_plot(
     "linestyle_input_list": linestyle_list,
     "markers_input_list" : markers_list,
     "fontstyle":fontstyle,
-    "labelpad_x_title":labelpad_x_title
+    "labelpad_x_title":labelpad_x_title,
     "labelpad_y_title":labelpad_y_title
 }
 
