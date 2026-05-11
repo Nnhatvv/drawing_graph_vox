@@ -176,7 +176,7 @@ def ve_bieu_do(
     if x_axis_title != "Default":
       ax1.set_xlabel(x_axis_title, fontweight=fontweight_def, fontsize=front_size_label,labelpad=labelpad_x_title)
     else:
-      ax1.set_xlabel(x_axis_title_default, fontweight=fontweight_def, fontsize=front_size_label,labelpad=labelpad_y_title )
+      ax1.set_xlabel(x_axis_title_default, fontweight=fontweight_def, fontsize=front_size_label,labelpad=labelpad_x_title )
 
     # -------- Plot sensors --------
 
@@ -230,7 +230,7 @@ def ve_bieu_do(
     #     gr.Warning(f"Không tìm thấy dữ liệu cho: {', '.join(sorted(missing))}")
 
 
-    ax1.set_ylabel(y_axis_title, fontweight=fontweight_def, fontsize=front_size_label)
+    ax1.set_ylabel(y_axis_title, fontweight=fontweight_def, fontsize=front_size_label,labelpad=labelpad_y_title)
     ax1.grid(axis="y")
 
     if plot_sensors:
@@ -276,7 +276,7 @@ def ve_bieu_do(
                     color=colors_ax2[i % len(colors_ax2)], linewidth=2.5
                 )
 
-          ax2.set_ylabel(x2_axis_title,  fontsize=front_size_label, fontweight=fontweight_def)
+          ax2.set_ylabel(x2_axis_title,  fontsize=front_size_label, fontweight=fontweight_def,labelpad=labelpad_y_title)
 
 
           #from matplotlib.ticker import MaxNLocator
@@ -865,7 +865,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
 
         with gr.Row():
             offset_min = gr.Slider(-50, 50, value=0, label="Offset Temp Min")
-            offset_max = gr.Slider(-50, 50, value=5, label="Offset Temp Max")
+            offset_max = gr.Slider(-50, 50, value=0, label="Offset Temp Max")
             scale_temp = gr.Slider(1, 20, value=5, step=1, label="Temperature Scale")
 
         charging_title = gr.Textbox(
@@ -931,26 +931,28 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                       minimum=1,
                       value=12 )
                 labelpad_x_title = gr.Number(
-                      label="labelpad X title",
+                      label="Labelpad X title",
                       minimum=0,
                       value=15 )
                 labelpad_y_title= gr.Number(
-                      label="labelpad Y title",
+                      label="Labelpad Y title",
                       minimum=0,
                       value=15 )
                 plot_graph_width = gr.Number(
                       label="Plot Graph width",
                       minimum=1,
                       value=2.5 )
+                
+            
+            with gr.Row():
+                fontstyle = gr.Radio(
+                    ["DejaVu Sans", "Times New Roman"],
+                    label="Font Style",
+                    value="Times New Roman")
                 fontweight = gr.Radio(
-                ["bold", "normal"],
-                label="Fontweight",
-                value="normal"
-            )
-            fontstyle = gr.Radio(
-                ["DejaVu Sans", "Times New Roman"],
-                label="Font Style",
-                value="Times New Roman")
+                    ["bold", "normal"],
+                    label="Fontweight",
+                    value="normal")
             # off_time_position = gr.Number(label="OFF time label position",
             #                       minimum=0,
             #                       value=0.25)
