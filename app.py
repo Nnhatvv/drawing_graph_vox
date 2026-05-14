@@ -160,12 +160,12 @@ def ve_bieu_do(
     if x_time_type == "Minutes":
         x_data = df_resampled["phút"]
         x_axis_title_default ="Thời gian (Phút)" # Time (Minutes)
-        ax1.xaxis.set_major_locator(MaxNLocator(nbins=8, integer=True))
+        ax1.xaxis.set_major_locator(MaxNLocator(nbins=9, integer=True))
 
     elif x_time_type == "Hours":
         x_data = df_resampled["giờ"]
         x_axis_title_default ="Thời gian (Giờ)"  # Time (Hours)
-        ax1.xaxis.set_major_locator(MaxNLocator(nbins=8, integer=True))
+        ax1.xaxis.set_major_locator(MaxNLocator(nbins=9, integer=True))
 
     else:
         x_data = df_resampled.index
