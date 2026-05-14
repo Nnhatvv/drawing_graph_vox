@@ -128,6 +128,7 @@ def ve_bieu_do(
     fontweight_def= font_param["fontweight"]
     labelpad_x_title=font_param["labelpad_x_title"]
     labelpad_y_title=font_param["labelpad_y_title"]
+    above_time_min_duration=font_param["above_time_duration"]
 
     mpl.rcParams["font.family"] = font_param["fontstyle"] #"Times New Roman"
 
@@ -338,7 +339,7 @@ def ve_bieu_do(
               df_raw=df_raw,
               temp_col=temp_coll,
               threshold=above_temp_ref,
-              min_duration_min=10,
+              min_duration_min=above_time_min_duration,
           )
 
           plot_temp_above_time_from_raw(
@@ -396,6 +397,7 @@ def run_plot(
     above_temp_ref,
     above_time_position,
     above_time_font_size,
+    above_time_duration,
     labels_graph_size,
     tilte_graph_size,
     legend_graph_size,
@@ -695,7 +697,8 @@ def run_plot(
     "markers_input_list" : markers_list,
     "fontstyle":fontstyle,
     "labelpad_x_title":labelpad_x_title,
-    "labelpad_y_title":labelpad_y_title
+    "labelpad_y_title":labelpad_y_title,
+    "above_time_duration":above_time_duration,
 }
 
     # ==========================================================
@@ -975,6 +978,10 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                       label="Above Temperature time font size",
                       minimum=1,
                       value=11 )
+              above_time_duration = gr.Number(
+                      label="Above Temp. min duration time",
+                      minimum=1,
+                      value=10 )
 
             labels2_input = gr.Textbox(
               label="Sensor labels 2 (JSON)",
@@ -1042,6 +1049,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                 above_temp_ref,
                 above_time_position,
                 above_time_font_size,
+                above_time_duration,
                 labels_graph_size,
                 tilte_graph_size,
                 legend_graph_size,
