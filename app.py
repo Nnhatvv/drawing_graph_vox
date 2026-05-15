@@ -241,7 +241,7 @@ def ve_bieu_do(
           min_temp = data.min().min()
       else:
           min_temp = offset_temp_min
-      if offset_temp_max == -999
+      if offset_temp_max == -999:
           max_temp = data.max().max()
       else:
           max_temp = offset_temp_max
