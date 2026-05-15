@@ -873,8 +873,10 @@ with gr.Blocks(title="Thermal Experiment Plotter"
         )
 
         with gr.Row():
-            offset_min = gr.Slider(-50, 50, value=-999, label="Temp Min Limit")
-            offset_max = gr.Slider(-50, 50, value=-999, label="Temp Max Limit")
+            # offset_min = gr.Slider(-50, 50, value=-999, label="Temp Min Limit")
+            # offset_max = gr.Slider(-50, 50, value=-999, label="Temp Max Limit")
+            offset_min = gr.Number(value=-999, label="Temp Min Limit")
+            offset_max = gr.Number(value=-999, label="Temp Max Limit")
             scale_temp = gr.Slider(1, 20, value=5, step=1, label="Temperature Scale")
 
         charging_title = gr.Textbox(
