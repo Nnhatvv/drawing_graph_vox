@@ -237,8 +237,14 @@ def ve_bieu_do(
     if plot_sensors:
       data = df_resampled[plot_sensors]
 
-      min_temp = data.min().min() - offset_temp_min
-      max_temp = data.max().max() + offset_temp_max
+      if  offset_temp_min == -999:
+          min_temp = data.min().min()
+      else:
+          min_temp = offset_temp_min
+      if offset_temp_max == -999
+          max_temp = data.max().max()
+      else:
+          max_temp = offset_temp_max
 
       ax1.set_ylim(min_temp, max_temp)
 
@@ -867,8 +873,8 @@ with gr.Blocks(title="Thermal Experiment Plotter"
         )
 
         with gr.Row():
-            offset_min = gr.Slider(-50, 50, value=0, label="Offset Temp Min")
-            offset_max = gr.Slider(-50, 50, value=0, label="Offset Temp Max")
+            offset_min = gr.Slider(-50, 50, value=-999, label="Temp Min Limit")
+            offset_max = gr.Slider(-50, 50, value=-999, label="Temp Max Limit")
             scale_temp = gr.Slider(1, 20, value=5, step=1, label="Temperature Scale")
 
         charging_title = gr.Textbox(
