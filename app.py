@@ -616,12 +616,16 @@ def run_plot(config):
     labelpad_x_title = config["labelpad_x_title"]
     labelpad_y_title = config["labelpad_y_title"]
 
+    #iot
     compare_sensor_1  = config["compare_sensor_1"]
     compare_sensor_2  = config["compare_sensor_2"]
 
     compare_error_mode = config["compare_error_mode"]
     compare_error_limit = config["compare_error_limit"]
     compare_fill_between = config["compare_fill_between"]
+
+    iot_error_label_position = config["iot_error_label_position"]
+    iot_error_line_label_position = config["iot_error_line_label_position"]
 
     
     # Kiểm tra nếu chưa đổi tên người thực hiện thì không cho xử lý
