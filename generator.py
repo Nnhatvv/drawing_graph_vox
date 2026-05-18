@@ -6,6 +6,17 @@ from pptx.enum.text import PP_ALIGN
 from PIL import Image
 import pandas as pd
 
+import gradio as gr
+import math
+import datetime
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib as mpl
+import matplotlib.dates as mdates
+
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
+from matplotlib.ticker import MaxNLocator
 
 def images_to_pptx_from_paths(
     image_paths,
@@ -339,3 +350,404 @@ def draw_ex(ax, file_path,drawer_text):
     ha='right', va='bottom',
     fontsize=9, fontweight='bold',
     bbox=dict(boxstyle="round,pad=0.2", edgecolor='none', facecolor='white', alpha=0.6))
+
+
+def draw_comparison_chart_sensor(
+    df,
+    graph_title,
+    mode_label,
+    off_time_mode,
+    config
+):
+
+    # =====================================================
+    # CONFIG
+    # =====================================================
+    cfg = SimpleNamespace(**config)
+    font_ps = SimpleNamespace(**cfg.font_param)
+    iot_cfg = SimpleNamespace(**cfg.iot_param)
+
+    labels = cfg.labels
+
+    x_time_type = cfg.x_time_type
+    mean_time = cfg.mean_time
+
+    label_position = cfg.label_position
+
+    offset_temp_min = cfg.offset_min
+    offset_temp_max = cfg.offset_max
+    scale_temp = cfg.scale_temp
+
+    x_axis_title = cfg.x_axis_title
+    y_axis_title = cfg.y_axis_title
+
+    file_stub = cfg.file_stub
+
+    # =====================================================
+    # CONFIG RIÊNG CHO SO SÁNH SENSOR
+    # =====================================================
+    compare_sensor_1 = getattr(iot_cfg, "compare_sensor_1", None)
+    compare_sensor_2 = getattr(iot_cfg, "compare_sensor_2", None)
+
+    compare_error_mode = getattr(iot_cfg, "compare_error_mode", "signed")
+    compare_error_limit = getattr(iot_cfg, "compare_error_limit", None)
+    compare_fill_between = getattr(iot_cfg, "compare_fill_between", True)
+
+    # =====================================================
+    # FONT / STYLE PARAM
+    # =====================================================
+    mpl.rcParams["font.family"] = font_ps.fontstyle
+
+    front_size_label = font_ps.label_size
+    front_size_title = font_ps.title_size
+    front_size_legend = font_ps.legend_size
+
+    plot_graph_width_def = font_ps.plot_width
+
+    fontweight_def = font_ps.fontweight
+
+    labelpad_x_title = font_ps.labelpad_x_title
+    labelpad_y_title = font_ps.labelpad_y_title
+
+    executor_name = font_ps.executor_name
+    show_executor = font_ps.show_executor
+
+    # =====================================================
+    # CHECK CONFIG
+    # =====================================================
+    if compare_sensor_1 is None or compare_sensor_2 is None:
+        raise gr.Error("Thiếu compare_sensor_1 hoặc compare_sensor_2 trong config.")
+
+    if compare_sensor_1 not in df.columns:
+        raise gr.Error(f"Không tìm thấy cột compare_sensor_1: {compare_sensor_1}")
+
+    if compare_sensor_2 not in df.columns:
+        raise gr.Error(f"Không tìm thấy cột compare_sensor_2: {compare_sensor_2}")
+
+    # =====================================================
+    # PREPARE DATA
+    # =====================================================
+    df = df.ffill()
+
+    df = df.sort_values("datetime").copy()
+    df = df.set_index("datetime")
+
+    if mean_time == 0:
+        df_resampled = df
+    else:
+        df_resampled = df.resample(f"{mean_time}T").mean(numeric_only=True)
+
+    df_resampled["phút"] = (
+        df_resampled.index - df_resampled.index[0]
+    ).total_seconds() / 60
+
+    df_resampled["giờ"] = df_resampled["phút"] / 60
+
+    # =====================================================
+    # X AXIS DATA
+    # =====================================================
+    x_axis_title_default = ""
+
+    if x_time_type == "Minutes":
+        x_data = df_resampled["phút"]
+        x_axis_title_default = "Thời gian (Phút)"
+
+    elif x_time_type == "Hours":
+        x_data = df_resampled["giờ"]
+        x_axis_title_default = "Thời gian (Giờ)"
+
+    else:
+        x_data = df_resampled.index
+        x_axis_title_default = "Thời gian"
+
+    # =====================================================
+    # SENSOR DATA
+    # =====================================================
+    temp_1 = df_resampled[compare_sensor_1]
+    temp_2 = df_resampled[compare_sensor_2]
+
+    sensor_1_label = labels.get(compare_sensor_1, compare_sensor_1)
+    sensor_2_label = labels.get(compare_sensor_2, compare_sensor_2)
+
+    signed_error = temp_1 - temp_2
+
+    if compare_error_mode == "absolute":
+        error_data = signed_error.abs()
+        error_label = f"Sai số tuyệt đối |{sensor_1_label} - {sensor_2_label}|"
+        error_y_label = "Sai số tuyệt đối (°C)"
+    else:
+        error_data = signed_error
+        error_label = f"Sai số = {sensor_1_label} - {sensor_2_label}"
+        error_y_label = "Sai số (°C)"
+
+    avg_error = signed_error.mean()
+    mae = signed_error.abs().mean()
+    rmse = np.sqrt(np.mean(signed_error ** 2))
+    max_abs_error = signed_error.abs().max()
+
+    # =====================================================
+    # FIGURE
+    # =====================================================
+    fig, (ax1, ax_error) = plt.subplots(
+        2,
+        1,
+        figsize=(14, 9),
+        sharex=True,
+        gridspec_kw={"height_ratios": [2.2, 1]},
+        constrained_layout=True
+    )
+
+    # =====================================================
+    # PLOT TEMPERATURE
+    # =====================================================
+    ax1.plot(
+        x_data,
+        temp_1,
+        label=sensor_1_label,
+        linewidth=plot_graph_width_def,
+        color="C0"
+    )
+
+    ax1.plot(
+        x_data,
+        temp_2,
+        label=sensor_2_label,
+        linewidth=plot_graph_width_def,
+        color="C1"
+    )
+
+    if compare_fill_between == True:
+        ax1.fill_between(
+            x_data,
+            temp_1,
+            temp_2,
+            alpha=0.15,
+            label="Vùng chênh lệch"
+        )
+
+    ax1.set_ylabel(
+        y_axis_title,
+        fontweight=fontweight_def,
+        fontsize=front_size_label,
+        labelpad=labelpad_y_title
+    )
+
+    ax1.set_title(
+        graph_title,
+        fontweight=fontweight_def,
+        fontsize=front_size_title
+    )
+
+    ax1.grid(axis="y", alpha=0.4)
+
+    ax1.legend(
+        loc=label_position,
+        prop={
+            "weight": fontweight_def,
+            "size": front_size_legend
+        }
+    )
+
+    # =====================================================
+    # Y LIMIT TEMPERATURE
+    # =====================================================
+    temp_data = df_resampled[[compare_sensor_1, compare_sensor_2]]
+
+    if offset_temp_min == -999:
+        min_temp = temp_data.min().min()
+    else:
+        min_temp = offset_temp_min
+
+    if offset_temp_max == -999:
+        max_temp = temp_data.max().max()
+    else:
+        max_temp = offset_temp_max
+
+    ax1.set_ylim(min_temp, max_temp)
+
+    start = math.floor(min_temp / scale_temp) * scale_temp
+    end = math.ceil(max_temp / scale_temp) * scale_temp
+
+    ax1.set_yticks(
+        range(
+            int(start),
+            int(end) + 1,
+            scale_temp
+        )
+    )
+
+    # =====================================================
+    # PLOT ERROR
+    # =====================================================
+    ax_error.plot(
+        x_data,
+        error_data,
+        label=error_label,
+        linewidth=2.2,
+        color="C3"
+    )
+
+    ax_error.axhline(
+        0,
+        linestyle="--",
+        linewidth=1.2,
+        color="black",
+        label="Mốc 0°C"
+    )
+
+    if compare_error_mode != "absolute":
+        ax_error.axhline(
+            avg_error,
+            linestyle=":",
+            linewidth=1.5,
+            color="C4",
+            label=f"Sai số TB: {avg_error:.2f}°C"
+        )
+
+    if compare_error_limit is not None:
+        ax_error.axhline(
+            compare_error_limit,
+            linestyle="--",
+            linewidth=1,
+            color="gray",
+            label=f"Ngưỡng +{compare_error_limit}°C"
+        )
+
+        if compare_error_mode != "absolute":
+            ax_error.axhline(
+                -compare_error_limit,
+                linestyle="--",
+                linewidth=1,
+                color="gray",
+                label=f"Ngưỡng -{compare_error_limit}°C"
+            )
+
+    ax_error.set_ylabel(
+        error_y_label,
+        fontweight=fontweight_def,
+        fontsize=front_size_label,
+        labelpad=labelpad_y_title
+    )
+
+    ax_error.grid(axis="y", alpha=0.4)
+
+    ax_error.legend(
+        loc="best",
+        prop={
+            "weight": fontweight_def,
+            "size": front_size_legend
+        }
+    )
+
+    # =====================================================
+    # TEXT THỐNG KÊ
+    # =====================================================
+    stats_text = (
+        f"Avg Error = {avg_error:.2f}°C\n"
+        f"MAE = {mae:.2f}°C\n"
+        f"RMSE = {rmse:.2f}°C\n"
+        f"Max |Error| = {max_abs_error:.2f}°C"
+    )
+
+    ax_error.text(
+        0.99,
+        0.95,
+        stats_text,
+        transform=ax_error.transAxes,
+        ha="right",
+        va="top",
+        fontsize=front_size_label * 0.8,
+        fontweight=fontweight_def,
+        bbox=dict(
+            boxstyle="round",
+            facecolor="white",
+            alpha=0.75
+        )
+    )
+
+    # =====================================================
+    # X AXIS FORMAT
+    # =====================================================
+    if x_time_type == "Minutes":
+        ax_error.xaxis.set_major_locator(
+            MaxNLocator(nbins=9, integer=True)
+        )
+
+    elif x_time_type == "Hours":
+        ax_error.xaxis.set_major_locator(
+            MaxNLocator(nbins=9, integer=True)
+        )
+
+    else:
+        ax_error.xaxis.set_major_formatter(
+            mdates.DateFormatter("%Hh %d-%m")
+        )
+
+        ax_error.xaxis.set_major_locator(
+            mdates.AutoDateLocator()
+        )
+
+        plt.setp(
+            ax_error.xaxis.get_majorticklabels(),
+            rotation=90
+        )
+
+    if x_axis_title != "Default":
+        ax_error.set_xlabel(
+            x_axis_title,
+            fontweight=fontweight_def,
+            fontsize=front_size_label,
+            labelpad=labelpad_x_title
+        )
+    else:
+        ax_error.set_xlabel(
+            x_axis_title_default,
+            fontweight=fontweight_def,
+            fontsize=front_size_label,
+            labelpad=labelpad_x_title
+        )
+
+    # =====================================================
+    # TICK STYLE
+    # =====================================================
+    for ax in [ax1, ax_error]:
+        ax.tick_params(
+            axis="both",
+            labelsize=front_size_label
+        )
+
+        for labell in ax.get_xticklabels():
+            labell.set_fontweight(fontweight_def)
+
+        for labell in ax.get_yticklabels():
+            labell.set_fontweight(fontweight_def)
+
+        ax.margins(x=0)
+
+    # =====================================================
+    # DRAW EXECUTOR
+    # =====================================================
+    try:
+        if show_executor == True:
+            draw_ex(ax1, file_stub, executor_name)
+    except Exception as e:
+        raise gr.Warning(f"Lỗi: {e}")
+
+    # =====================================================
+    # SAVE FILE
+    # =====================================================
+    if graph_title == "":
+        now = datetime.datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+        graph_title = now.strftime("unnamed chart %Y-%m-%d %H-%M-%S")
+
+    img_path = f"{graph_title}.png"
+
+    plt.savefig(
+        img_path,
+        dpi=300,
+        bbox_inches="tight"
+    )
+
+    plt.close()
+
+    return img_path
