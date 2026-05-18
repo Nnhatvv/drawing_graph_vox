@@ -16,11 +16,13 @@ from zoneinfo import ZoneInfo
 import shutil
 import ast
 
-# !pip install python-pptx
-# from google.colab import userdata
-# BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
+from types import SimpleNamespace
 
-BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
+!pip install python-pptx
+from google.colab import userdata
+BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
+
+#BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
 
 from pptx import Presentation
@@ -33,6 +35,9 @@ from blynk_loader import merge_blynk_pins, merge_into_excel
 from tab_processed_data import build_stats_tab
 from tab_consumption_data import build_consumption_tab
 # ===================== CORE PLOT FUNCTION =====================
+def collect_plot_inputs(*args):
+    return dict(zip(PLOT_INPUTS.keys(), args))
+
 def clear_files():
 
     DATA_DIR = os.getcwd()
@@ -82,12 +87,12 @@ def load_config(config_path="setting_default.json"):
     with open(config_path, "r", encoding="utf-8") as f:
         return json.load(f)
 
-config = load_config()
+user_config_setting = load_config()
 
-process_mode_setting = config["process_mode"]
-x_type_setting = config["x_type"]
-show_executor_setting = config["show_executor"]
-labels_dict = config["labels"]
+process_mode_setting = user_config_setting["process_mode"]
+x_type_setting = user_config_setting["x_type"]
+show_executor_setting = user_config_setting["show_executor"]
+labels_dict = user_config_setting["labels"]
 labels_input_setting = json.dumps(
     labels_dict,
     indent=4,
@@ -97,41 +102,80 @@ labels_input_setting = json.dumps(
 
 def ve_bieu_do(
     df,
-    labels,
-    labels2,
-    x_time_type,
-    mean_time,
-    label_position,
-    offset_temp_min,
-    offset_temp_max,
-    scale_temp,
     graph_title,
     mode_label,
-    x_axis_title,
-    y_axis_title,
-    x2_axis_title,
-    file_stub,
     off_time_mode,
-    off_time_value,
-    off_time_position,
-    off_time_font_size,
-    above_temp_ref,
-    above_time_position,
-    above_time_font_size,
-    font_param
-    ):
+    config
+):
+        # =====================================================
+    # CONFIG
+    # =====================================================
 
-    front_size_label= font_param["label"]
-    front_size_tilte= font_param["title"]
-    front_size_legend = font_param["legend"]
-    plot_graph_width_def = font_param["plot_width"]
-    fontweight_def= font_param["fontweight"]
-    labelpad_x_title=font_param["labelpad_x_title"]
-    labelpad_y_title=font_param["labelpad_y_title"]
-    above_time_min_duration=font_param["above_time_duration"]
+    cfg = SimpleNamespace(**config)
 
-    mpl.rcParams["font.family"] = font_param["fontstyle"] #"Times New Roman"
+    font_ps = SimpleNamespace(**cfg.font_param)
 
+    # =====================================================
+    # LOAD CONFIG
+    # =====================================================
+    labels = cfg.labels
+    labels2 = cfg.labels2
+
+    x_time_type = cfg.x_time_type
+    mean_time = cfg.mean_time
+
+    label_position = cfg.label_position
+
+    offset_temp_min = cfg.offset_min
+    offset_temp_max = cfg.offset_max
+
+    scale_temp = cfg.scale_temp
+
+    x_axis_title = cfg.x_axis_title
+    y_axis_title = cfg.y_axis_title
+    x2_axis_title = cfg.x2_axis_title
+
+    file_stub = cfg.file_stub
+
+    off_time_value = cfg.off_time_value
+    off_time_position = cfg.off_time_position
+    off_time_font_size = cfg.off_time_font_size
+
+    above_temp_ref = cfg.above_temp_ref
+    above_time_position = cfg.above_time_position
+    above_time_font_size = cfg.above_time_font_size
+
+    # =====================================================
+    # FONT / STYLE PARAM
+    # =====================================================
+    mpl.rcParams["font.family"] = font_ps.fontstyle
+    
+    front_size_label = font_ps.label_size
+
+    front_size_title = font_ps.title_size
+
+    front_size_legend = font_ps.legend_size
+
+    plot_graph_width_def = font_ps.plot_width
+
+    fontweight_def = font_ps.fontweight
+
+    labelpad_x_title = font_ps.labelpad_x_title
+
+    labelpad_y_title = font_ps.labelpad_y_title
+
+    above_time_min_duration = font_ps.above_time_duration
+
+    executor_name = font_ps.executor_name
+    show_executor = font_ps.show_executor
+
+    line_style_enable = font_ps.line_style_enable
+
+    linestyle_list = font_ps.linestyle_list
+
+    markers_list = font_ps.markers_list
+
+####### RUN PLOT ######
     df= df.ffill() # lấp các ô trống
 
     # df = df.sort_values("datetime")
@@ -194,16 +238,16 @@ def ve_bieu_do(
 
 
     try:
-        LINESTYLES = font_param["linestyle_input_list"]
+        LINESTYLES = linestyle_list
     except Exception as e:
         raise gr.Error(f"Lỗi định dạng Line style list: {e}")
     try:
-         MARKERS = font_param["markers_input_list"]
+         MARKERS = markers_list
     except Exception as e:
         raise gr.Error(f"Lỗi định dạng Marker list: {e}")
 
     try:
-      if font_param["line_style"] == True:
+      if line_style_enable == True:
         for i, sensor in enumerate(plot_sensors):
             ax1.plot(
                 x_data,
@@ -253,7 +297,7 @@ def ve_bieu_do(
 
       ax1.set_yticks(range(int(start), int(end) + 1, scale_temp))
 
-    ax1.set_title(graph_title, fontweight=fontweight_def,  fontsize=front_size_tilte)
+    ax1.set_title(graph_title, fontweight=fontweight_def,  fontsize=front_size_title)
 
     ax1.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
     ax1.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
@@ -358,8 +402,8 @@ def ve_bieu_do(
               threshold=above_temp_ref
           )
     try:
-      if font_param["show_executor"] == True:
-        draw_ex(ax1, file_stub,font_param["executor_name"])
+      if show_executor == True:
+        draw_ex(ax1, file_stub,executor_name)
     except Exception as e:
       raise gr.Warning(f"Lỗi: {e}")
 
@@ -374,50 +418,168 @@ def ve_bieu_do(
 
     return img_path
 
-# ===================== MAIN HANDLER =====================
+def build_font_config(
+    title_graph_size,
+    labels_graph_size,
+    legend_graph_size,
+    plot_graph_width,
+    fontweight,
+    fontstyle,
+    executor_name,
+    show_executor,
+    line_style,
+    linestyle_list,
+    markers_list,
+    labelpad_x_title,
+    labelpad_y_title,
+    above_time_duration
+):
 
-def run_plot(
-    excel_file,
-    row_start_discharging,
-    plot_mode,          # ⭐ mới
+    return dict(
+
+        title_size=title_graph_size,
+        label_size=labels_graph_size,
+        legend_size=legend_graph_size,
+
+        plot_width=plot_graph_width,
+
+        fontweight=fontweight,
+        fontstyle=fontstyle,
+
+        executor_name=executor_name,
+        show_executor=show_executor,
+
+        line_style_enable=line_style,
+
+        linestyle_list=linestyle_list,
+        markers_list=markers_list,
+
+        labelpad_x_title=labelpad_x_title,
+        labelpad_y_title=labelpad_y_title,
+
+        above_time_duration=above_time_duration,
+    )
+
+def build_plot_config(
+    labels,
+    labels2,
     x_time_type,
     mean_time,
     label_position,
     offset_min,
     offset_max,
     scale_temp,
-    charging_title,
-    discharging_title,
-    save_ppt,
-    labels_json,
-    labels2_json,
     x_axis_title,
     y_axis_title,
     x2_axis_title,
-    process_mode_value,
+    file_stub,
     off_time_value,
     off_time_position,
     off_time_font_size,
-    off_time_check,
-    above_temp_time_check,
     above_temp_ref,
     above_time_position,
     above_time_font_size,
-    above_time_duration,
-    labels_graph_size,
-    tilte_graph_size,
-    legend_graph_size,
-    plot_graph_width,
-    fontweight,
-    executor_name,
-    show_executor,
-    line_style,
-    linestyle_input,
-    markers_input,
-    fontstyle,
-    labelpad_x_title,
-    labelpad_y_title
+    font_param
 ):
+
+    return dict(
+
+        labels=labels,
+        labels2=labels2,
+
+        x_time_type=x_time_type,
+        mean_time=mean_time,
+
+        label_position=label_position,
+
+        offset_min=offset_min,
+        offset_max=offset_max,
+
+        scale_temp=scale_temp,
+
+        x_axis_title=x_axis_title,
+        y_axis_title=y_axis_title,
+        x2_axis_title=x2_axis_title,
+
+        file_stub=file_stub,
+
+        off_time_value=off_time_value,
+        off_time_position=off_time_position,
+        off_time_font_size=off_time_font_size,
+
+        above_temp_ref=above_temp_ref,
+        above_time_position=above_time_position,
+        above_time_font_size=above_time_font_size,
+
+        font_param=font_param,
+    )
+
+# ===================== MAIN HANDLER =====================
+
+def run_plot(config):
+    excel_file = config["excel_file"]
+    row_start_discharging = config["row_start"]
+
+    plot_mode = config["plot_mode"]
+    x_time_type = config["x_type"]
+    mean_time = config["mean_time"]
+
+    label_position = config["label_position"]
+
+    offset_min = config["offset_min"]
+    offset_max = config["offset_max"]
+    scale_temp = config["scale_temp"]
+
+    charging_title = config["charging_title"]
+    discharging_title = config["discharging_title"]
+
+    save_ppt = config["save_ppt"]
+
+    labels_json = config["labels_input"]
+    labels2_json = config["labels2_input"]
+
+    x_axis_title = config["x_axis_title"]
+    y_axis_title = config["y_axis_title"]
+    x2_axis_title = config["x2_axis_title"]
+
+    process_mode_value = config["process_mode"]
+
+    off_time_value = config["off_time_value"]
+    off_time_position = config["off_time_position"]
+    off_time_font_size = config["off_time_font_size"]
+
+    off_time_check = config["off_time_check"]
+
+    above_temp_time_check = config["above_temp_time_check"]
+    above_temp_ref = config["above_temp_ref"]
+
+    above_time_position = config["above_time_position"]
+    above_time_font_size = config["above_time_font_size"]
+    above_time_duration = config["above_time_duration"]
+
+    labels_graph_size = config["labels_graph_size"]
+    title_graph_size = config["title_graph_size"]
+    legend_graph_size = config["legend_graph_size"]
+
+    plot_graph_width = config["plot_graph_width"]
+
+    fontweight = config["fontweight"]
+
+    executor_name = config["executor_name"]
+    show_executor = config["show_executor"]
+
+    line_style = config["line_style"]
+
+    linestyle_input = config["linestyle_input"]
+    markers_input = config["markers_input"]
+
+    fontstyle = config["fontstyle"]
+
+    labelpad_x_title = config["labelpad_x_title"]
+    labelpad_y_title = config["labelpad_y_title"]
+
+
+    
     # Kiểm tra nếu chưa đổi tên người thực hiện thì không cho xử lý
     if show_executor == True and executor_name == "Sửa lại thành tên người thực hiện":
             raise gr.Error("Vui lòng đổi lại tên người thực hiện")
@@ -677,8 +839,9 @@ def run_plot(
         df_charging = df
     else:
         df_charging = df.iloc[:row_start_discharging]
-
-    ### xử lý front size
+    # ==========================================================
+    # 2️⃣ PARSE LINESTYLE / MARKERS
+    # ==========================================================
     try:
       linestyle_list = ast.literal_eval(linestyle_input)
     except Exception as e:
@@ -690,73 +853,121 @@ def run_plot(
       #gr.Error(f"Lỗi định dạng markers: {e}")
       markers_list=[None]
 
-    font_param = {
-    "title": tilte_graph_size,
-    "label": labels_graph_size,
-    "legend": legend_graph_size,
-    "plot_width": plot_graph_width,
-    "fontweight":   fontweight,
-    "executor_name":executor_name,
-    "show_executor":  show_executor,
-    "line_style": line_style,
-    "linestyle_input_list": linestyle_list,
-    "markers_input_list" : markers_list,
-    "fontstyle":fontstyle,
-    "labelpad_x_title":labelpad_x_title,
-    "labelpad_y_title":labelpad_y_title,
-    "above_time_duration":above_time_duration,
-}
+    # ==========================================================
+    # 3️⃣ FONT / STYLE CONFIG
+    # ==========================================================
+
+    font_param = build_font_config(
+        title_graph_size,
+        labels_graph_size,
+        legend_graph_size,
+
+        plot_graph_width,
+
+        fontweight,
+        fontstyle,
+
+        executor_name,
+        show_executor,
+
+        line_style,
+
+        linestyle_list,
+        markers_list,
+
+        labelpad_x_title,
+        labelpad_y_title,
+
+        above_time_duration
+    )
+    # ==========================================================
+    # 4️⃣ PLOT CONFIG
+    # ==========================================================
+    plot_config = build_plot_config(
+        labels,
+        labels2,
+
+        x_time_type,
+        mean_time,
+
+        label_position,
+
+        offset_min,
+        offset_max,
+
+        scale_temp,
+
+        x_axis_title,
+        y_axis_title,
+        x2_axis_title,
+
+        file_stub,
+
+        off_time_value,
+        off_time_position,
+        off_time_font_size,
+
+        above_temp_ref,
+        above_time_position,
+        above_time_font_size,
+
+        font_param
+    )
 
     # ==========================================================
-    # 2️⃣ CHỌN CHẾ ĐỘ VẼ
+    # 5️⃣ CHỌN CHẾ ĐỘ VẼ
     # ==========================================================
+
     off_time_mode = 0
-    if plot_mode == "Vẽ cả file" or plot_mode == "Vẽ cả hai":
+
+    # ==========================================================
+    # OFF TIME MODE
+    # ==========================================================
+
+    # 0 = không vẽ
+    # 1 = OFF
+    # 2 = ABOVE TEMP
+    # 3 = cả hai
+
+    if process_mode_value != "Laboratory":
+
+        if off_time_check and above_temp_time_check:
+            off_time_mode = 3
+
+        elif off_time_check:
+            off_time_mode = 1
+
+        elif above_temp_time_check:
+            off_time_mode = 2
+
+    #gr.Info(f"off_time_mode: {off_time_mode}")
+    # ==========================================================
+    # VẼ CẢ FILE
+    # ==========================================================
+
+    if plot_mode in ["Vẽ cả file", "Vẽ cả hai"]:
+
         if row_start_discharging == 0:
-          g_title = charging_title
+            g_title = charging_title
+            mode_name = "Charging"
         else:
-          g_title = discharging_title
+            g_title = discharging_title
+            mode_name = "Discharging"
 
         img = ve_bieu_do(
-            df_charging,
-            labels,
-            labels2,
-            x_time_type,
-            mean_time,
-            label_position,
-            offset_min,
-            offset_max,
-            scale_temp,
-            g_title,
-            "Charging",
-            x_axis_title,
-            y_axis_title,
-            x2_axis_title,
-            file_stub,
-            off_time_mode,
-            off_time_value,
-            off_time_position,
-            off_time_font_size,
-            above_temp_ref,
-            above_time_position,
-            above_time_font_size,
-            font_param
+            df=df_charging,
+            graph_title=g_title,
+            mode_label=mode_name,
+            off_time_mode=off_time_mode,
+            config=plot_config
         )
         image_paths.append(img)
-    # 👉 VẼ THEO NGÀY (ĐÚNG LOGIC BẠN ĐƯA)
 
-    # 0 không vẽ, 1 vẽ OFF, 2 vẽ ABOVE, 3 VẼ CẢ HAI
-    if off_time_check == True and process_mode_value != "Laboratory":
-        #gr.Info(f"off_time_mode {off_time_mode}")
-        off_time_mode = 1
+    # ==========================================================
+    # VẼ THEO NGÀY
+    # ==========================================================
 
-        if above_temp_time_check == True:
-            off_time_mode = 3
-    elif off_time_check == False and above_temp_time_check == True and process_mode_value != "Laboratory":
-        off_time_mode = 2
-
-
-    if plot_mode == "Vẽ Theo ngày (Each day)" or plot_mode == "Vẽ cả hai":
+    if plot_mode in ["Vẽ Theo ngày (Each day)", "Vẽ cả hai"]:
 
         df_charging = df_charging.reset_index(drop=True)
         df_charging["date"] = df_charging["datetime"].dt.date
@@ -765,32 +976,32 @@ def run_plot(
             df_ngay = df_ngay.copy()
             df_ngay.drop(columns="date", inplace=True)
 
+            # ==============================================
+            # TITLE
+            # ==============================================
+            if row_start_discharging == 0:
+                graph_title = f"{charging_title} - {ngay}"
+                mode_label = f"Charging_{ngay}"
+            else:
+                graph_title = f"{discharging_title} - {ngay}"
+                mode_label = f"Discharging_{ngay}"
+
+            # ==============================================
+            # PLOT
+            # ==============================================
+
             img = ve_bieu_do(
-                df_ngay,
-                labels,
-                labels2,
-                x_time_type,
-                mean_time,
-                label_position,
-                offset_min,
-                offset_max,
-                scale_temp,
-                f"{charging_title} - {ngay}",
-                f"Charging {ngay}",
-                x_axis_title,
-                y_axis_title,
-                x2_axis_title,
-                file_stub,
-                off_time_mode,
-                off_time_value,
-                off_time_position,
-                off_time_font_size,
-                above_temp_ref,
-                above_time_position,
-                above_time_font_size,
-                font_param
+                df=df_ngay,
+                graph_title=graph_title,
+                mode_label=mode_label,
+                off_time_mode=off_time_mode,
+                config=plot_config
             )
             image_paths.append(img)
+
+    # ==========================================================
+    # 6️⃣ ZIP EXPORT
+    # ==========================================================
     zip_path = None
     if image_paths:
       if len(image_paths) == 1:
@@ -808,7 +1019,7 @@ def run_plot(
         raise gr.Error("Không có biểu đồ nào được tạo")
 
     # ==========================================================
-    # 3️⃣ POWERPOINT (OPTIONAL)
+    # 7️⃣ POWERPOINT (OPTIONAL)
     # ==========================================================
     ppt_path = None
 
@@ -819,8 +1030,8 @@ def run_plot(
               add_title=True
           )
 
-        # ==========================================================
-    # 0 EXCEL FILE (REQUIREMENT)
+    # ==========================================================
+    # 8️⃣ EXCEL FILE (REQUIREMENT)
     # ==========================================================
     if check_xlsx == 0:
       excel_out_path = os.path.abspath(grouper.output_excel)
@@ -908,7 +1119,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
           value=labels_input_setting
     )
 
-        off_time_check = gr.Checkbox(label="Tính thời gian OFF (Không áp dụng cho Laboratory)", value=True)
+        off_time_check = gr.Checkbox(label="Tính thời gian OFF (Không áp dụng cho Laboratory và ngoài Datetime)", value=True)
         above_temp_time_check = gr.Checkbox(label="Tính thời gian Nhiệt độ trên ngưỡng (Không áp dụng cho Laboratory)", value=False)
         save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
         show_executor = gr.Checkbox(label="Hiển thị người thực hiện", value=show_executor_setting)
@@ -929,7 +1140,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                 label="Y axis title"
             )
             with gr.Row("Labels Setting"):
-                tilte_graph_size = gr.Number(
+                title_graph_size = gr.Number(
                       label="Title Graph size",
                       minimum=1,
                       value=16 )
@@ -1028,58 +1239,72 @@ with gr.Blocks(title="Thermal Experiment Plotter"
         ppt_file = gr.File(label="Download PPTX")
         blynk_zip_file = gr.File(label="Download Blynk CSV data")
 
+        PLOT_INPUTS = {
+            "excel_file": excel_file,
+            "row_start": row_start,
+            "plot_mode": plot_mode,
+            "x_type": x_type,
+            "mean_time": mean_time,
+            "label_position": label_position,
+            "offset_min": offset_min,
+            "offset_max": offset_max,
+            "scale_temp": scale_temp,
+            "charging_title": charging_title,
+            "discharging_title": discharging_title,
+            "save_ppt": save_ppt,
+            "labels_input": labels_input,
+            "labels2_input": labels2_input,
+            "x_axis_title": x_axis_title,
+            "y_axis_title": y_axis_title,
+            "x2_axis_title": x2_axis_title,
+            "process_mode": process_mode,
+            "off_time_value": off_time_value,
+            "off_time_position": off_time_position,
+            "off_time_font_size": off_time_font_size,
+            "off_time_check": off_time_check,
+            "above_temp_time_check": above_temp_time_check,
+            "above_temp_ref": above_temp_ref,
+            "above_time_position": above_time_position,
+            "above_time_font_size": above_time_font_size,
+            "above_time_duration": above_time_duration,
+            "labels_graph_size": labels_graph_size,
+            "title_graph_size": title_graph_size,
+            "legend_graph_size": legend_graph_size,
+            "plot_graph_width": plot_graph_width,
+            "fontweight": fontweight,
+            "executor_name": executor_name,
+            "show_executor": show_executor,
+            "line_style": line_style,
+            "linestyle_input": linestyle_input,
+            "markers_input": markers_input,
+            "fontstyle": fontstyle,
+            "labelpad_x_title": labelpad_x_title,
+            "labelpad_y_title": labelpad_y_title,
+        }
+        plot_config_state = gr.State()
         run_btn.click(
-            run_plot,
-            inputs=[
-                excel_file,
-                row_start,
-                plot_mode,      # ⭐ thêm
-                x_type,
-                mean_time,
-                label_position,
-                offset_min,
-                offset_max,
-                scale_temp,
-                charging_title,
-                discharging_title,
-                save_ppt,
-                labels_input,
-                labels2_input,
-                x_axis_title,
-                y_axis_title,
-                x2_axis_title,
-                process_mode,
-                off_time_value,
-                off_time_position,
-                off_time_font_size,
-                off_time_check,
-                above_temp_time_check,
-                above_temp_ref,
-                above_time_position,
-                above_time_font_size,
-                above_time_duration,
-                labels_graph_size,
-                tilte_graph_size,
-                legend_graph_size,
-                plot_graph_width,
-                fontweight,
-                executor_name,
-                show_executor,
-                line_style,
-                linestyle_input,
-                markers_input,
-                fontstyle,
-                labelpad_x_title,
-                labelpad_y_title
-            ],
-            outputs=[gallery, ppt_file,png_zip,output_excel_file,blynk_zip_file]
+            fn=collect_plot_inputs,
+            inputs=list(PLOT_INPUTS.values()),
+            outputs=plot_config_state
+        ).then(
+            fn=run_plot,
+            inputs=plot_config_state,
+            outputs=[
+                gallery,
+                ppt_file,
+                png_zip,
+                output_excel_file,
+                blynk_zip_file
+            ]
         )
+
+        
       # ===== TAB 2 =====
       with gr.Tab("📈 Analyst"):
         build_stats_tab()
         # ===== TAB 3 =====
       try:
-        with gr.Tab("📈 Energy"):
+        with gr.Tab("⚡ Energy"):
           build_consumption_tab()
       except:
         print("No energy tab")
