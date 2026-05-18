@@ -18,11 +18,11 @@ import ast
 
 from types import SimpleNamespace
 
-!pip install python-pptx
-from google.colab import userdata
-BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
+# !pip install python-pptx
+# from google.colab import userdata
+# BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
 
-#BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
+BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
 
 from pptx import Presentation
@@ -435,6 +435,8 @@ def build_iot_config(
     compare_error_mode,
     compare_error_limit,
     compare_fill_between,
+    iot_error_label_position,
+    iot_error_line_label_position,
     
 ):
     return dict(
@@ -444,6 +446,8 @@ def build_iot_config(
         compare_error_mode = compare_error_mode,
         compare_error_limit = compare_error_limit,
         compare_fill_between = compare_fill_between,  
+        iot_error_label_position = iot_error_label_position,
+        iot_error_line_label_position = iot_error_line_label_position,
     )
 
 def build_font_config(
@@ -925,7 +929,9 @@ def run_plot(config):
         compare_sensor_2,
         compare_error_mode,
         compare_error_limit,
-        compare_fill_between, 
+        compare_fill_between,
+        iot_error_label_position,
+        iot_error_line_label_position, 
 )
     # ==========================================================
     # 4️⃣ PLOT CONFIG
@@ -1302,6 +1308,16 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                 label="Comparing error mode"
             )
             compare_error_limit = gr.Slider(-50, 50, value=1.0, label="Comparing error limit")
+            iot_error_label_position = gr.Radio(
+                ["best","upper left", "upper right","lower left", "lower right"],
+                label="IoT Error Label position",
+                value="best"
+            )
+            iot_error_line_label_position = gr.Radio(
+                ["best","upper left", "upper right","lower left", "lower right"],
+                label="IoT Error Line Label position",
+                value="best"
+            )
                 
         run_btn = gr.Button("🚀 Run")
 
@@ -1359,6 +1375,10 @@ with gr.Blocks(title="Thermal Experiment Plotter"
             "compare_error_mode": compare_error_mode,
             "compare_error_limit": compare_error_limit,
             "compare_fill_between": compare_fill_between,
+
+            "iot_error_label_position":iot_error_label_position,
+            "iot_error_line_label_position":iot_error_line_label_position,
+
         }
         plot_config_state = gr.State()
         run_btn.click(

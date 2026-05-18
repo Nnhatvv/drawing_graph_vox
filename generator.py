@@ -393,6 +393,9 @@ def draw_comparison_chart_sensor(
     compare_error_limit = getattr(iot_cfg, "compare_error_limit", None)
     compare_fill_between = getattr(iot_cfg, "compare_fill_between", True)
 
+    iot_error_label_position = getattr(iot_cfg, "iot_error_label_position", "best")
+    iot_error_line_label_position = getattr(iot_cfg, "iot_error_line_label_position", "best")
+
     # =====================================================
     # FONT / STYLE PARAM
     # =====================================================
@@ -632,7 +635,7 @@ def draw_comparison_chart_sensor(
     ax_error.grid(axis="y", alpha=0.4)
 
     ax_error.legend(
-        loc="best",
+        loc=iot_error_line_label_position,
         prop={
             "weight": fontweight_def,
             "size": front_size_legend
