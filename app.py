@@ -18,11 +18,11 @@ import ast
 
 from types import SimpleNamespace
 
-# !pip install python-pptx
-# from google.colab import userdata
-# BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
+!pip install python-pptx
+from google.colab import userdata
+BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
 
-BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
+#BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
 
 from pptx import Presentation
@@ -30,7 +30,7 @@ from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN
 
 from csv_excel_grouper import CSVExcelGrouper
-from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw, extract_temp_above_periods, plot_temp_above_time_from_raw,add_18line_column,draw_ex
+from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw, extract_temp_above_periods, plot_temp_above_time_from_raw,add_18line_column,draw_ex,draw_comparison_chart_sensor
 from blynk_loader import merge_blynk_pins, merge_into_excel
 from tab_processed_data import build_stats_tab
 from tab_consumption_data import build_consumption_tab
@@ -175,6 +175,17 @@ def ve_bieu_do(
 
     markers_list = font_ps.markers_list
 
+####### COMPARING MODE ######
+    comparing_sensor = cfg.process_mode_value
+
+    if comparing_sensor == "IoT":
+        return draw_comparison_chart_sensor(
+            df=df,
+            graph_title=graph_title,
+            mode_label=mode_label,
+            off_time_mode=off_time_mode,
+            config=config
+        )
 ####### RUN PLOT ######
     df= df.ffill() # lấp các ô trống
 
@@ -418,6 +429,23 @@ def ve_bieu_do(
 
     return img_path
 
+def build_iot_config(
+    compare_sensor_1,
+    compare_sensor_2,
+    compare_error_mode,
+    compare_error_limit,
+    compare_fill_between,
+    
+):
+    return dict(
+        compare_sensor_1  = compare_sensor_1,
+        compare_sensor_2  = compare_sensor_2,
+
+        compare_error_mode = compare_error_mode,
+        compare_error_limit = compare_error_limit,
+        compare_fill_between = compare_fill_between,  
+    )
+
 def build_font_config(
     title_graph_size,
     labels_graph_size,
@@ -432,7 +460,7 @@ def build_font_config(
     markers_list,
     labelpad_x_title,
     labelpad_y_title,
-    above_time_duration
+    above_time_duration,
 ):
 
     return dict(
@@ -457,7 +485,7 @@ def build_font_config(
         labelpad_x_title=labelpad_x_title,
         labelpad_y_title=labelpad_y_title,
 
-        above_time_duration=above_time_duration,
+        above_time_duration=above_time_duration,   
     )
 
 def build_plot_config(
@@ -479,6 +507,8 @@ def build_plot_config(
     above_temp_ref,
     above_time_position,
     above_time_font_size,
+    process_mode_value,
+    iot_param,
     font_param
 ):
 
@@ -510,6 +540,9 @@ def build_plot_config(
         above_temp_ref=above_temp_ref,
         above_time_position=above_time_position,
         above_time_font_size=above_time_font_size,
+        process_mode_value=process_mode_value,
+
+        iot_param= iot_param,
 
         font_param=font_param,
     )
@@ -517,6 +550,7 @@ def build_plot_config(
 # ===================== MAIN HANDLER =====================
 
 def run_plot(config):
+ try:
     excel_file = config["excel_file"]
     row_start_discharging = config["row_start"]
 
@@ -578,6 +612,12 @@ def run_plot(config):
     labelpad_x_title = config["labelpad_x_title"]
     labelpad_y_title = config["labelpad_y_title"]
 
+    compare_sensor_1  = config["compare_sensor_1"]
+    compare_sensor_2  = config["compare_sensor_2"]
+
+    compare_error_mode = config["compare_error_mode"]
+    compare_error_limit = config["compare_error_limit"]
+    compare_fill_between = config["compare_fill_between"]
 
     
     # Kiểm tra nếu chưa đổi tên người thực hiện thì không cho xử lý
@@ -880,6 +920,13 @@ def run_plot(config):
 
         above_time_duration
     )
+    iot_param= build_iot_config(
+        compare_sensor_1,
+        compare_sensor_2,
+        compare_error_mode,
+        compare_error_limit,
+        compare_fill_between, 
+)
     # ==========================================================
     # 4️⃣ PLOT CONFIG
     # ==========================================================
@@ -911,7 +958,13 @@ def run_plot(config):
         above_time_position,
         above_time_font_size,
 
+        process_mode_value,
+
+        iot_param,
+
         font_param
+
+        
     )
 
     # ==========================================================
@@ -1042,8 +1095,10 @@ def run_plot(config):
         excel_out_path = os.path.abspath("/tmp/file_da_xu_ly_xong.xlsx")
         if not os.path.exists("/tmp/file_da_xu_ly_xong.xlsx"):
           excel_out_path = None
+ except Exception as e:
+    raise gr.Error(f"Lỗi run plot {e}")
 
-    return image_paths, ppt_path, zip_path, excel_out_path,blynk_zip_file
+ return image_paths, ppt_path, zip_path, excel_out_path,blynk_zip_file
 
 
 # ===================== GRADIO UI =====================
@@ -1078,7 +1133,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                                   minimum=0,
                                   value=5)
             process_mode = gr.Radio(
-            ["Laboratory", "VOX Cool", "VEEVOX"],
+            ["Laboratory", "VOX Cool", "VEEVOX","IoT"],
             value=process_mode_setting,
             label="Chế độ xử lý dữ liệu"
         )
@@ -1231,6 +1286,23 @@ with gr.Blocks(title="Thermal Experiment Plotter"
               value=""""None", "o", "None", "None", "v", "D", "x", "*", "+" """
         )
 
+        with gr.Accordion("⚙ IoT Mode Settings", open=False):
+            compare_sensor_1 = gr.Textbox(
+                value="sensor1",   
+                label="Comparing sensor 1"
+              )
+            compare_sensor_2 = gr.Textbox(
+                value="sensor2",   
+                label="Comparing sensor 2"
+              )
+            compare_fill_between = gr.Checkbox(label="Fill between", value=True)
+            compare_error_mode = gr.Radio(
+                ["signed", "absolute"],
+                value="signed",
+                label="Comparing error mode"
+            )
+            compare_error_limit = gr.Slider(-50, 50, value=1.0, label="Comparing error limit")
+                
         run_btn = gr.Button("🚀 Run")
 
         gallery = gr.Gallery(label="Charts",height=700 , columns=1)
@@ -1280,6 +1352,13 @@ with gr.Blocks(title="Thermal Experiment Plotter"
             "fontstyle": fontstyle,
             "labelpad_x_title": labelpad_x_title,
             "labelpad_y_title": labelpad_y_title,
+
+            "compare_sensor_1": compare_sensor_1,
+            "compare_sensor_2": compare_sensor_2,
+
+            "compare_error_mode": compare_error_mode,
+            "compare_error_limit": compare_error_limit,
+            "compare_fill_between": compare_fill_between,
         }
         plot_config_state = gr.State()
         run_btn.click(
