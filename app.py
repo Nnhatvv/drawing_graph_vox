@@ -1078,6 +1078,7 @@ def run_plot(config):
             config=plot_config
         )
         image_paths.append(img)
+        df_time_cut.to_excel("/tmp/cutting_file.xlsx", index=False)
 
     # ==========================================================
     # 6️⃣ ZIP EXPORT
@@ -1122,6 +1123,9 @@ def run_plot(config):
         excel_out_path = os.path.abspath("/tmp/file_da_xu_ly_xong.xlsx")
         if not os.path.exists("/tmp/file_da_xu_ly_xong.xlsx"):
           excel_out_path = None
+    if plot_mode =="Vẽ theo số giờ đầu":
+       excel_out_path ="/tmp/cutting_file.xlsx"
+       
  except Exception as e:
     raise gr.Error(f"Lỗi run plot {e}")
 
