@@ -1072,8 +1072,8 @@ def run_plot(config):
         )
         img = ve_bieu_do(
             df=df_time_cut,
-            graph_title=g_title,
-            mode_label=mode_name,
+            graph_title=charging_title,
+            mode_label="Charging",
             off_time_mode=off_time_mode,
             config=plot_config
         )
