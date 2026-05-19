@@ -32,6 +32,7 @@ from pptx.enum.text import PP_ALIGN
 from csv_excel_grouper import CSVExcelGrouper
 from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw, extract_temp_above_periods, plot_temp_above_time_from_raw,add_18line_column,draw_ex,draw_comparison_chart_sensor
 from blynk_loader import merge_blynk_pins, merge_into_excel
+from utils_df import cut_df_by_hours
 from tab_processed_data import build_stats_tab
 from tab_consumption_data import build_consumption_tab
 # ===================== CORE PLOT FUNCTION =====================
@@ -616,6 +617,8 @@ def run_plot(config):
     labelpad_x_title = config["labelpad_x_title"]
     labelpad_y_title = config["labelpad_y_title"]
 
+    first_hour_cut=config["first_hour_cut"]
+
     #iot
     compare_sensor_1  = config["compare_sensor_1"]
     compare_sensor_2  = config["compare_sensor_2"]
@@ -1062,6 +1065,20 @@ def run_plot(config):
             )
             image_paths.append(img)
 
+    if plot_mode =="Vẽ theo số giờ đầu":
+        df_time_cut = cut_df_by_hours(
+            df_charging,
+            hours=first_hour_cut
+        )
+        img = ve_bieu_do(
+            df=df_time_cut,
+            graph_title=g_title,
+            mode_label=mode_name,
+            off_time_mode=off_time_mode,
+            config=plot_config
+        )
+        image_paths.append(img)
+
     # ==========================================================
     # 6️⃣ ZIP EXPORT
     # ==========================================================
@@ -1169,15 +1186,16 @@ with gr.Blocks(title="Thermal Experiment Plotter"
         )
         with gr.Row():
           plot_mode = gr.Radio(
-            ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai"],
+            ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai","Vẽ theo số giờ đầu"],
             value="Vẽ cả file",
             label="Chế độ vẽ biểu đồ"
         )
           label_position = gr.Radio(
-                ["upper left", "upper right","lower left", "lower right"],
+                ["upper left", "upper right","lower left", "lower right","best"],
                 label="Label position",
                 value="upper left"
             )
+          first_hour_cut = gr.Number(value=0, label="Số giờ đầu tiên muốn cắt")
         labels_input = gr.Textbox(
           label="Sensor labels (JSON)",
           lines=10,
@@ -1372,6 +1390,8 @@ with gr.Blocks(title="Thermal Experiment Plotter"
             "fontstyle": fontstyle,
             "labelpad_x_title": labelpad_x_title,
             "labelpad_y_title": labelpad_y_title,
+
+            "first_hour_cut":first_hour_cut,
 
             "compare_sensor_1": compare_sensor_1,
             "compare_sensor_2": compare_sensor_2,
