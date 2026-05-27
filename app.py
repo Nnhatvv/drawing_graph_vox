@@ -22,7 +22,7 @@ from types import SimpleNamespace
 # from google.colab import userdata
 # BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
 
-BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
+# #BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
 
 from pptx import Presentation
@@ -36,6 +36,12 @@ from utils_df import cut_df_by_hours
 from tab_processed_data import build_stats_tab
 from tab_consumption_data import build_consumption_tab
 # ===================== CORE PLOT FUNCTION =====================
+from detecting_env import install_dependencies, get_secrets
+
+install_dependencies()
+BLYNK_TOKEN_API = get_secrets()
+
+
 def collect_plot_inputs(*args):
     return dict(zip(PLOT_INPUTS.keys(), args))
 
