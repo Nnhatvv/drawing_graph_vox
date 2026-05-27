@@ -328,7 +328,8 @@ def ve_bieu_do(
     if col in df_resampled.columns
 ]
     try:
-        
+        lines_2, labels_2 = [], []
+
         if energy_cols:
             ax2 = ax1.twinx()
 
@@ -363,19 +364,19 @@ def ve_bieu_do(
                 labell.set_fontweight(fontweight_def)
             for labell in ax2.get_yticklabels():
                 labell.set_fontweight(fontweight_def)
-        else:
-            ax1.legend(loc=label_position, prop={'weight': fontweight_def, 'size':front_size_legend})
+        # else:
+        #     ax1.legend(loc=label_position, prop={'weight': fontweight_def, 'size':front_size_legend})
 
 
         lines_1 , labels_1 = ax1.get_legend_handles_labels() # Lấy label và line ax1
         
         if split_labels:
+            all_lines = lines_1 
+            all_labels = labels_1
+
             if energy_cols:
                 all_lines = lines_1 + lines_2
                 all_labels = labels_1 + labels_2
-            else:
-                all_lines = lines_1 
-                all_labels = labels_1
         
             mid = len(all_lines) // 2
 
@@ -1274,7 +1275,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                 label="Y axis title"
             )
             split_labels = gr.Checkbox(label="Chia đôi labels", value=False)
-            
+
             with gr.Row("Labels Setting"):
                 title_graph_size = gr.Number(
                       label="Title Graph size",
