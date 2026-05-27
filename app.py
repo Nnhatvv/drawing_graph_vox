@@ -176,6 +176,8 @@ def ve_bieu_do(
 
     markers_list = font_ps.markers_list
 
+    split_labels = font_ps.split_labels
+
 ####### COMPARING MODE ######
     comparing_sensor = cfg.process_mode_value
 
@@ -326,12 +328,13 @@ def ve_bieu_do(
     if col in df_resampled.columns
 ]
     try:
-      if energy_cols:
-          ax2 = ax1.twinx()
+        
+        if energy_cols:
+            ax2 = ax1.twinx()
 
-          colors_ax2 = plt.cm.Dark2.colors  # 8 màu đậm, khác tab10
+            colors_ax2 = plt.cm.Dark2.colors  # 8 màu đậm, khác tab10
 
-          for i, col in enumerate(energy_cols):
+            for i, col in enumerate(energy_cols):
                 ax2.plot(
                     x_data,
                     df_resampled[col],
@@ -339,30 +342,63 @@ def ve_bieu_do(
                     color=colors_ax2[i % len(colors_ax2)], linewidth=2.5
                 )
 
-          ax2.set_ylabel(x2_axis_title,  fontsize=front_size_label, fontweight=fontweight_def,labelpad=labelpad_y_title)
+            ax2.set_ylabel(x2_axis_title,  fontsize=front_size_label, fontweight=fontweight_def,labelpad=labelpad_y_title)
 
 
-          #from matplotlib.ticker import MaxNLocator
+            #from matplotlib.ticker import MaxNLocator
 
-          ax2.set_ylim(0 , 25)
-          ax2.yaxis.set_major_locator(MaxNLocator(nbins='auto', prune=None, steps=[1, 2, 5, 10]))
+            ax2.set_ylim(0 , 25)
+            ax2.yaxis.set_major_locator(MaxNLocator(nbins='auto', prune=None, steps=[1, 2, 5, 10]))
 
-          # Gộp legend
-          lines_1, labels_1 = ax1.get_legend_handles_labels()
-          lines_2, labels_2 = ax2.get_legend_handles_labels()
-          ax2.legend(lines_1 + lines_2, labels_1 + labels_2, loc=label_position, prop={'weight': fontweight_def})
+            # Gộp legend
+            lines_2, labels_2 = ax2.get_legend_handles_labels()
+            
 
-          ax2.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
-          ax2.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
+            ax2.margins(x=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
+            ax2.margins(y=0)  # thêm padding rất nhỏ để không bị mất label đầu tiên
 
-          # làm số vạch chia đậm
-          ax2.tick_params(axis='both', labelsize=front_size_label)
-          for labell in ax2.get_xticklabels():
+            # làm số vạch chia đậm
+            ax2.tick_params(axis='both', labelsize=front_size_label)
+            for labell in ax2.get_xticklabels():
                 labell.set_fontweight(fontweight_def)
-          for labell in ax2.get_yticklabels():
+            for labell in ax2.get_yticklabels():
                 labell.set_fontweight(fontweight_def)
-      else:
+        else:
             ax1.legend(loc=label_position, prop={'weight': fontweight_def, 'size':front_size_legend})
+
+
+        lines_1 , labels_1 = ax1.get_legend_handles_labels() # Lấy label và line ax1
+        
+        if split_labels:
+            if energy_cols:
+                all_lines = lines_1 + lines_2
+                all_labels = labels_1 + labels_2
+            else:
+                all_lines = lines_1 
+                all_labels = labels_1
+        
+            mid = len(all_lines) // 2
+
+            legend1 = ax1.legend(
+                all_lines[:mid],
+                all_labels[:mid],
+                loc='lower left',
+                prop={'weight': fontweight_def, 'size': front_size_legend}
+            )
+
+            legend2 = ax1.legend(
+                all_lines[mid:],
+                all_labels[mid:],
+                loc='lower right',
+                prop={'weight': fontweight_def, 'size': front_size_legend}
+            )
+
+            ax1.add_artist(legend1)
+        else:
+            if energy_cols:
+                ax2.legend(lines_1 + lines_2, labels_1 + labels_2, loc=label_position, prop={'weight': fontweight_def})
+            else:
+                ax1.legend(loc=label_position, prop={'weight': fontweight_def, 'size':front_size_legend})
 
 
     except Exception as e:
@@ -466,6 +502,7 @@ def build_font_config(
     labelpad_x_title,
     labelpad_y_title,
     above_time_duration,
+    split_labels,
 ):
 
     return dict(
@@ -491,6 +528,8 @@ def build_font_config(
         labelpad_y_title=labelpad_y_title,
 
         above_time_duration=above_time_duration,   
+
+        split_labels=split_labels,
     )
 
 def build_plot_config(
@@ -629,6 +668,8 @@ def run_plot(config):
 
     iot_error_label_position = config["iot_error_label_position"]
     iot_error_line_label_position = config["iot_error_line_label_position"]
+
+    split_labels = config["split_labels"]
 
     
     # Kiểm tra nếu chưa đổi tên người thực hiện thì không cho xử lý
@@ -929,7 +970,9 @@ def run_plot(config):
         labelpad_x_title,
         labelpad_y_title,
 
-        above_time_duration
+        above_time_duration,
+
+        split_labels,
     )
     iot_param= build_iot_config(
         compare_sensor_1,
@@ -1184,10 +1227,13 @@ with gr.Blocks(title="Thermal Experiment Plotter"
             value="DISCHARGING CHART",
             label="Discharging chart title"
         )
-        executor_name = gr.Textbox(
-            value="Sửa lại thành tên người thực hiện",
-            label="Tên người thực hiện"
-        )
+        with gr.Row():
+            executor_name = gr.Textbox(
+                value="Sửa lại thành tên người thực hiện",
+                label="Tên người thực hiện"
+            )
+            first_hour_cut = gr.Number(value=0, label="Số giờ đầu tiên muốn cắt")
+
         with gr.Row():
           plot_mode = gr.Radio(
             ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai","Vẽ theo số giờ đầu"],
@@ -1197,20 +1243,21 @@ with gr.Blocks(title="Thermal Experiment Plotter"
           label_position = gr.Radio(
                 ["upper left", "upper right","lower left", "lower right","best"],
                 label="Label position",
-                value="upper left"
+                value="best"
             )
-          first_hour_cut = gr.Number(value=0, label="Số giờ đầu tiên muốn cắt")
+          
         labels_input = gr.Textbox(
           label="Sensor labels (JSON)",
           lines=10,
           value=labels_input_setting
-    )
+    )   
 
         off_time_check = gr.Checkbox(label="Tính thời gian OFF (Không áp dụng cho Laboratory và ngoài Datetime)", value=True)
         above_temp_time_check = gr.Checkbox(label="Tính thời gian Nhiệt độ trên ngưỡng (Không áp dụng cho Laboratory)", value=False)
         save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
         show_executor = gr.Checkbox(label="Hiển thị người thực hiện", value=show_executor_setting)
         line_style = gr.Checkbox(label="Line style", value=False)
+                
 
         with gr.Accordion("⚙ Advanced Settings", open=False):
             with gr.Row():
@@ -1226,6 +1273,8 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                 value="Nhiệt độ (°C)", # Temperature (°C)
                 label="Y axis title"
             )
+            split_labels = gr.Checkbox(label="Chia đôi labels", value=False)
+            
             with gr.Row("Labels Setting"):
                 title_graph_size = gr.Number(
                       label="Title Graph size",
@@ -1406,6 +1455,8 @@ with gr.Blocks(title="Thermal Experiment Plotter"
 
             "iot_error_label_position":iot_error_label_position,
             "iot_error_line_label_position":iot_error_line_label_position,
+
+            "split_labels":split_labels,
 
         }
         plot_config_state = gr.State()
