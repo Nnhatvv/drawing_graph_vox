@@ -25,7 +25,7 @@ from types import SimpleNamespace
 # #BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
 
-from csv_excel_grouper2 import CSVExcelGrouper
+from csv_excel_grouper import CSVExcelGrouper
 from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw, extract_temp_above_periods, plot_temp_above_time_from_raw,add_18line_column,draw_ex,draw_comparison_chart_sensor
 from blynk_loader import merge_blynk_pins, merge_into_excel
 from utils_df import cut_df_by_hours,install_dependencies, get_secrets
