@@ -18,27 +18,29 @@ import ast
 
 from types import SimpleNamespace
 
-# !pip install python-pptx
+!pip install python-pptx
 # from google.colab import userdata
 # BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
 
 # #BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
 
-from pptx import Presentation
-from pptx.util import Inches, Pt
-from pptx.enum.text import PP_ALIGN
-
-from csv_excel_grouper import CSVExcelGrouper
+from csv_excel_grouper2 import CSVExcelGrouper
 from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw, extract_temp_above_periods, plot_temp_above_time_from_raw,add_18line_column,draw_ex,draw_comparison_chart_sensor
 from blynk_loader import merge_blynk_pins, merge_into_excel
 from utils_df import cut_df_by_hours,install_dependencies, get_secrets
 from tab_processed_data import build_stats_tab
 from tab_consumption_data import build_consumption_tab
-# ===================== CORE PLOT FUNCTION =====================
 
 install_dependencies()
 BLYNK_TOKEN_API = get_secrets()
+
+from pptx import Presentation
+from pptx.util import Inches, Pt
+from pptx.enum.text import PP_ALIGN
+# ===================== CORE PLOT FUNCTION =====================
+
+
 
 
 def collect_plot_inputs(*args):
@@ -699,31 +701,26 @@ def run_plot(config):
 
     if process_mode_value == "VEEVOX" and check_xlsx == 0:
       try:
-        # COLUMN_GROUPS = {
-        #     "Door": ["Cửa kho đông(magnet_chn2)"],
-        #     "Temperature": ["Nhiệt độ kho đông(temperature_chn1)"],
-        #     "Switch": [
-        #         "s1 - Fan(switch_1)",
-        #         "s2 - Heater(switch_2)",
-        #         "s3 - SV(switch_3)"
-        #     ],
-        #     "Power": [
-        #         "Energy Power Import(EPI)",
-        #         "Total Power(P)"
-        #     ]
-        # }
         COLUMN_GROUPS = {
-            "Door": ["Trạng Thái Cửa Kho Đông(magnet_chn2)"],
-            "Temperature": ["Nhiệt độ kho đông(temperature_chn1)"],
+            "Door": [
+                "Trạng Thái Cửa Kho Đông(magnet_chn2)",
+                "Trạng Thái Cửa Kho Đông(DI_1)",
+            ],
+            "Temperature": [
+                "Nhiệt độ kho đông(temperature_chn1)",
+                "Nhiệt Độ Kho Lạnh(AI_1)",
+            ],
             "Switch": [
                 "Trạng Thái Quạt(switch_1)",
                 "Trạng Thái Xả Đá(switch_2)",
-                "Trạng Thái Máy Nén(switch_3)"
+                "Trạng Thái Máy Nén(switch_3)",
             ],
             "Power": [
                 "Điện Năng Tiêu Thụ(EPI)",
-                "Công Suất(P)"
-            ]
+                "Công Suất(P)",
+                "Điện Năng Tiêu Thụ(EPI_5_1)",
+                "Công Suất(P_5_1)",
+            ],
         }
 
         #gr.Info(f"getcwd {os.getcwd()} listdir {os.listdir()}")
@@ -1349,6 +1346,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
               lines=10,
               value="""{
                     "Trạng Thái Cửa Kho Đông(magnet_chn2)":"Cửa kho đông",
+                    "Trạng Thái Cửa Kho Đông(DI_1)":"Cửa kho đông",
                     "power_consumption": "Power Consumption",
                     "s1 - Fan(switch_1)": "Chu trình chạy quạt",
                     "s2 - Heater(switch_2)": "Chu trình chạy xả đá",
@@ -1357,9 +1355,11 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                     "Daily consumption": "Công suất tiêu thụ",
                     "Total Power(P)": "Công suất tiêu thụ",
                     "Công Suất(P)": "Công suất tiêu thụ",
+                    "Công Suất(P_5_1)": "Công suất tiêu thụ",
                     "Trạng Thái Quạt(switch_1)": "Chu trình chạy quạt",
                     "Trạng Thái Xả Đá(switch_2)": "Chu trình chạy xả đá",
-                    "Trạng Thái Máy Nén(switch_3)": "Chu trình chạy máy nén"
+                    "Trạng Thái Máy Nén(switch_3)": "Chu trình chạy máy nén",
+                    "xĐiện Năng Tiêu Thụ(EPI_5_1)":"Điện Năng Tiêu Thụ"
               }"""
         )
             linestyle_input = gr.Textbox(
