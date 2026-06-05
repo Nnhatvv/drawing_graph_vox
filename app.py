@@ -1343,7 +1343,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
 
             labels2_input = gr.Textbox(
               label="Sensor labels 2 (JSON)",
-              lines=10,
+              lines=17,
               value="""{
                     "Trạng Thái Cửa Kho Đông(magnet_chn2)":"Cửa kho đông",
                     "Trạng Thái Cửa Kho Đông(DI_1)":"Cửa kho đông",
@@ -1352,6 +1352,9 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                     "s2 - Heater(switch_2)": "Chu trình chạy xả đá",
                     "s3 - SV(switch_3)": "Chu trình chạy máy nén",
                     "Compressor": "Chu trình chạy máy nén",
+                    "Fan": "Chu trình chạy quạt",
+                    "Defrost": "Chu trình chạy xả đá",
+                    "Active Import Power": "Công suất tiêu thụ",
                     "Daily consumption": "Công suất tiêu thụ",
                     "Total Power(P)": "Công suất tiêu thụ",
                     "Công Suất(P)": "Công suất tiêu thụ",
