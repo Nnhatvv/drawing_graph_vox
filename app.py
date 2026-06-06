@@ -1478,6 +1478,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
             "iot_error_line_label_position":iot_error_line_label_position,
 
             "split_labels":split_labels,
+            "is_ffill_value":is_ffill_value,
 
         }
         plot_config_state = gr.State()
