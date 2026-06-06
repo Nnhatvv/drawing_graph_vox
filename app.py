@@ -199,8 +199,10 @@ def ve_bieu_do(
             config=config
         )
 ####### RUN PLOT ######
+    
     if is_ffill_value:
         df= df.ffill() # lấp các ô trống
+        #gr.Info(f"Đã lấp ô trống {is_ffill_value}")
 
     # df = df.sort_values("datetime")
     # df.set_index("datetime", inplace=True)
