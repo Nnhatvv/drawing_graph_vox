@@ -153,6 +153,8 @@ def ve_bieu_do(
     above_time_position = cfg.above_time_position
     above_time_font_size = cfg.above_time_font_size
 
+    is_ffill_value = cfg.is_ffill_value
+
     # =====================================================
     # FONT / STYLE PARAM
     # =====================================================
@@ -197,7 +199,8 @@ def ve_bieu_do(
             config=config
         )
 ####### RUN PLOT ######
-    df= df.ffill() # lấp các ô trống
+    if is_ffill_value:
+        df= df.ffill() # lấp các ô trống
 
     # df = df.sort_values("datetime")
     # df.set_index("datetime", inplace=True)
@@ -560,6 +563,7 @@ def build_plot_config(
     above_time_position,
     above_time_font_size,
     process_mode_value,
+    is_ffill_value,
     iot_param,
     font_param
 ):
@@ -593,6 +597,8 @@ def build_plot_config(
         above_time_position=above_time_position,
         above_time_font_size=above_time_font_size,
         process_mode_value=process_mode_value,
+
+        is_ffill_value =is_ffill_value,
 
         iot_param= iot_param,
 
@@ -679,6 +685,8 @@ def run_plot(config):
 
     split_labels = config["split_labels"]
 
+    #
+    is_ffill_value = config["is_ffill_value"]
     
     # Kiểm tra nếu chưa đổi tên người thực hiện thì không cho xử lý
     if show_executor == True and executor_name == "Sửa lại thành tên người thực hiện":
@@ -1019,6 +1027,8 @@ def run_plot(config):
 
         process_mode_value,
 
+        is_ffill_value,
+
         iot_param,
 
         font_param
@@ -1276,7 +1286,9 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                 value="Nhiệt độ (°C)", # Temperature (°C)
                 label="Y axis title"
             )
-            split_labels = gr.Checkbox(label="Chia đôi labels", value=False)
+            with gr.Row():
+                split_labels = gr.Checkbox(label="Chia đôi labels", value=False)
+                is_ffill_value = gr.Checkbox(label="Lấp ô dữ liệu trống", value=True)
 
             with gr.Row("Labels Setting"):
                 title_graph_size = gr.Number(
