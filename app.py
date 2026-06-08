@@ -15,6 +15,7 @@ import traceback
 from zoneinfo import ZoneInfo
 import shutil
 import ast
+import numpy as np
 
 from types import SimpleNamespace
 
@@ -321,7 +322,14 @@ def ve_bieu_do(
       start = math.floor(min_temp / scale_temp) * scale_temp
       end = math.ceil(max_temp / scale_temp) * scale_temp
 
-      ax1.set_yticks(range(int(start), int(end) + 1, scale_temp))
+      if isinstance(scale_temp, int) or scale_temp == int(scale_temp):
+          # Số nguyên → range() → tick hiển thị số nguyên (20, 25, 30)
+          ax1.set_yticks(range(int(start), int(end) + 1, int(scale_temp)))
+      else:
+          # Số thực → np.arange() → tick hiển thị số thực (20.1, 20.2, 20.3)
+          ticks = np.arange(start, end + scale_temp * 0.5, scale_temp)
+          ticks = np.round(ticks, 10)  # tránh floating point rác như 20.100000000001
+          ax1.set_yticks(ticks)
 
     ax1.set_title(graph_title, fontweight=fontweight_def,  fontsize=front_size_title)
 
@@ -1232,7 +1240,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
             # offset_max = gr.Slider(-50, 50, value=-999, label="Temp Max Limit")
             offset_min = gr.Number(value=-999, label="Temp Min Limit")
             offset_max = gr.Number(value=-999, label="Temp Max Limit")
-            scale_temp = gr.Slider(1, 20, value=5, step=1, label="Temperature Scale")
+            scale_temp = gr.Slider(0.1, 20, value=5, step=0.1, label="Temperature Scale")
 
         charging_title = gr.Textbox(
             value="BIỂU ĐỒ THÍ NGHIỆM",
