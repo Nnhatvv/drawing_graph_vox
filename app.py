@@ -923,7 +923,11 @@ def run_plot(config):
         try:
           df['datetime'] = pd.to_datetime(df['Time'], format='%Y-%m-%d %H:%M:%S')
         except Exception as e:
-          raise gr.Error(f"Lỗi đọc cột thời gian: {e}")
+            try:
+              df['datetime'] = pd.to_datetime(df['Datetime'], format='%Y-%m-%d %H:%M:%S')
+            except Exception as e:
+              raise gr.Error(f"Lỗi đọc cột thời gian: {e}")
+
 
     #gr.Info(f"Đang Vẽ biểu đồ")
 
@@ -1519,4 +1523,4 @@ with gr.Blocks(title="Thermal Experiment Plotter"
       except:
         print("No energy tab")
 
-demo.launch()
+demo.launch() 
