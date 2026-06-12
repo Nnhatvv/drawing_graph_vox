@@ -11,7 +11,7 @@ import traceback
 import re
 from openpyxl import load_workbook
 from openpyxl.styles import PatternFill
-
+import numpy as np
 #########
 def calc_daily_overtemp_hours_like_old(
     df_raw: pd.DataFrame,
@@ -308,10 +308,12 @@ def detect_time_column(df):
                 df[col] = test
                 return col
         raise ValueError("Không tìm thấy cột datetime")
-def merge_logger_files(files, output="merged.xlsx", tolerance="5min"):
+def merge_logger_files(files, output="merged.xlsx", tolerance_second=5):
 
     if len(files) < 2:
         raise ValueError("Cần ít nhất 2 file")
+
+    tolerance = f"{tolerance_second}s"
 
     # ===== file đầu tiên làm base =====
     base_path = files[0].name
@@ -355,17 +357,76 @@ def merge_logger_files(files, output="merged.xlsx", tolerance="5min"):
 
     return df_base
 
-################## JOIN DATA #################
+################## JOIN DATA ############
+# def get_first_time_fast(file_path):
+#     """
+#     chỉ đọc vài dòng đầu để lấy thời gian đầu tiên
+#     """
+#     df_head = load_logger_file(file_path, mode=2, nrows=20)
+#     time_col = detect_time_column(df_head)
+
+#     return df_head[time_col].dropna().iloc[0]
+
+# def merge_logger_files_fast(files, output="join_data.xlsx"):
+
+#     # ===== chuyển object gradio → path =====
+#     file_paths = [f.name for f in files]
+
+#     file_times = []
+
+#     # ===== đọc thời gian đầu tiên mỗi file =====
+#     for file_path in file_paths:
+
+#         first_time = get_first_time_fast(file_path)
+
+#         file_times.append((first_time, file_path))
+
+#     # ===== sort file theo thời gian =====
+#     file_times.sort(key=lambda x: x[0])
+
+#     sorted_files = [f[1] for f in file_times]
+
+#     dfs = []
+
+#     # ===== load file theo thứ tự đúng =====
+#     for file_path in sorted_files:
+
+#         df = load_logger_file(file_path, mode=2)
+
+#         time_col = detect_time_column(df)
+
+#         df = df.sort_values(time_col)
+
+#         dfs.append(df)
+
+#     merged = pd.concat(dfs, ignore_index=True)
+#     # ===== xuất file =====
+#     merged.to_excel(output, index=False)
+#     return merged
+
+
+################## JOIN DATA KHÔNG TRÙNG + CHỈ GIỮ CỘT CỦA FILE 1 ############
+
 def get_first_time_fast(file_path):
     """
-    chỉ đọc vài dòng đầu để lấy thời gian đầu tiên
+    Chỉ đọc vài dòng đầu để lấy thời gian đầu tiên
     """
     df_head = load_logger_file(file_path, mode=2, nrows=20)
     time_col = detect_time_column(df_head)
 
-    return df_head[time_col].dropna().iloc[0]
+    return pd.to_datetime(df_head[time_col].dropna().iloc[0])
 
-def merge_logger_files_fast(files, output="join_data.xlsx"):
+def merge_logger_files_keep_file1_columns(files, output="join_data.xlsx"):
+    """
+    Nối nhiều file logger theo thời gian.
+
+    Nguyên tắc:
+    - Sắp xếp file theo thời gian bắt đầu.
+    - File đầu tiên sau khi sắp xếp được xem là file chuẩn.
+    - Chỉ giữ các cột có trong file đầu tiên.
+    - Các file sau chỉ lấy dòng có thời gian chưa tồn tại.
+    - Các cột thừa trong file sau sẽ bị bỏ.
+    """
 
     # ===== chuyển object gradio → path =====
     file_paths = [f.name for f in files]
@@ -374,70 +435,101 @@ def merge_logger_files_fast(files, output="join_data.xlsx"):
 
     # ===== đọc thời gian đầu tiên mỗi file =====
     for file_path in file_paths:
-
         first_time = get_first_time_fast(file_path)
-
         file_times.append((first_time, file_path))
 
-    # ===== sort file theo thời gian =====
+    # ===== sort file theo thời gian bắt đầu =====
     file_times.sort(key=lambda x: x[0])
-
     sorted_files = [f[1] for f in file_times]
 
     dfs = []
+    existing_times = set()
 
-    # ===== load file theo thứ tự đúng =====
-    for file_path in sorted_files:
+    base_columns = None
+    base_time_col = None
+
+    # ===== load từng file theo thứ tự đúng =====
+    for i, file_path in enumerate(sorted_files):
 
         df = load_logger_file(file_path, mode=2)
-
         time_col = detect_time_column(df)
 
+        # Chuẩn hóa thời gian
+        df[time_col] = pd.to_datetime(df[time_col], errors="coerce")
+        df = df.dropna(subset=[time_col])
         df = df.sort_values(time_col)
 
-        dfs.append(df)
+        if i == 0:
+            # File đầu tiên là file chuẩn
+            base_columns = df.columns.tolist()
+            base_time_col = time_col
 
+            df_new = df.copy()
+
+        else:
+            # Nếu tên cột thời gian của file sau khác file 1
+            # thì đổi về tên cột thời gian của file 1
+            if time_col != base_time_col:
+                df = df.rename(columns={time_col: base_time_col})
+                time_col = base_time_col
+
+            # Chỉ giữ những cột có trong file 1
+            available_columns = [col for col in base_columns if col in df.columns]
+            df = df[available_columns].copy()
+
+            # Nếu file sau thiếu cột nào so với file 1 thì tự thêm cột rỗng
+            for col in base_columns:
+                if col not in df.columns:
+                    df[col] = np.nan
+
+            # Sắp xếp lại đúng thứ tự cột như file 1
+            df = df[base_columns]
+
+            # Chỉ lấy thời gian chưa tồn tại
+            df_new = df[~df[base_time_col].isin(existing_times)].copy()
+
+        # Cập nhật danh sách thời gian đã có
+        existing_times.update(df_new[base_time_col].tolist())
+
+        dfs.append(df_new)
+
+        print(f"File {i+1}: {file_path}")
+        print(f"  Tổng dòng đọc được: {len(df)}")
+        print(f"  Dòng mới được nối: {len(df_new)}")
+
+        if i > 0:
+            extra_cols = set(load_logger_file(file_path, mode=2, nrows=5).columns) - set(base_columns)
+            if len(extra_cols) > 0:
+                print(f"  Đã bỏ cột thừa: {list(extra_cols)}")
+
+        print("-" * 50)
+
+    # ===== gộp dữ liệu =====
     merged = pd.concat(dfs, ignore_index=True)
+
+    # ===== xử lý lại thời gian =====
+    merged[base_time_col] = pd.to_datetime(merged[base_time_col], errors="coerce")
+    merged = merged.dropna(subset=[base_time_col])
+
+    # ===== sắp xếp và xóa trùng lần cuối =====
+    merged = merged.sort_values(base_time_col).reset_index(drop=True)
+    merged = merged.drop_duplicates(subset=[base_time_col], keep="first")
+
+    # ===== chỉ giữ đúng cột của file 1 =====
+    merged = merged[base_columns]
+
     # ===== xuất file =====
     merged.to_excel(output, index=False)
+
+    print("Đã nối xong dữ liệu.")
+    print("Tổng số dòng sau khi nối:", len(merged))
+    print("Số cột sau khi nối:", len(merged.columns))
+    print("Thời gian từ:", merged[base_time_col].min())
+    print("Thời gian đến:", merged[base_time_col].max())
+
     return merged
-# def merge_files_by_time(files, output="join_data.xlsx"):
 
-#     dfs = []
-#     try:
-#         # ===== chuyển object gradio → path =====
-#         file_paths = [f.name for f in files]
-
-#         # ===== đọc từng file =====
-#         for file in file_paths:
-
-#             df = load_logger_file(file, mode=2)
-            
-#             time_col = detect_time_column(df)
-#             #để đảm bảo thời gian trong từng file luôn đúng thứ tự, tránh lỗi khi logger ghi sai
-#             df = df.sort_values(time_col)
-            
-#             # lấy thời gian đầu tiên
-#             first_time = df[time_col].dropna().iloc[0]
-
-#             dfs.append((first_time, df))
-
-#         # ===== sort theo thời gian đầu =====
-#         dfs.sort(key=lambda x: x[0])
-
-#         # ===== lấy lại dataframe =====
-#         sorted_dfs = [d[1] for d in dfs]
-
-#         # ===== ghép =====
-#         join = pd.concat(sorted_dfs, ignore_index=True)
-
-#         # ===== xuất file =====
-#         join.to_excel(output, index=False)
-
-#         print("Merge xong →", output)
-#     except Exception as e:
-#         raise ValueError("Join Error: "+e)
-#     return join
+################## SPLIT DATA ############
 
 ############# TRANS TIME ################
 def calc_time_in_range(df, col, low=-1, high=1):
@@ -465,49 +557,7 @@ def calc_time_in_range(df, col, low=-1, high=1):
     return time_in_range
 ############## CHECK TIME ###############
 
-# def highlight_time_gaps(files, output="checked.xlsx", interval=10):
 
-#     base_path = files[0].name
-#     df = load_logger_file(base_path)
-
-#     time_col = detect_time_column(df)
-#     # đảm bảo datetime
-#     df[time_col] = pd.to_datetime(df[time_col], errors="coerce")
-
-#     # tính khoảng cách thời gian
-#     df["_diff"] = df[time_col].diff()
-
-#     #
-#     interval_str = f'{interval}min'
-#     expected = pd.Timedelta(interval_str)
-
-#     # đánh dấu dòng lỗi
-#     df["_bad"] = df["_diff"] != expected
-
-#     # dòng đầu không cần check
-#     df.loc[df.index[0], "_bad"] = False
-
-#     # xuất excel
-#     df.drop(columns=["_diff", "_bad"]).to_excel(output, index=False)
-
-#     # ===== tô đỏ các dòng lỗi =====
-#     wb = load_workbook(output)
-#     ws = wb.active
-
-#     red_fill = PatternFill(start_color="FF9999",
-#                            end_color="FF9999",
-#                            fill_type="solid")
-
-#     for i, bad in enumerate(df["_bad"], start=2):  # start=2 vì row1 là header
-#         if bad:
-#             for cell in ws[i]:
-#                 cell.fill = red_fill
-
-#     wb.save(output)
-
-#     print("File đã kiểm tra:", output)
-
-#     return df
 # from openpyxl import load_workbook
 # from openpyxl.styles import PatternFill
 # import pandas as pd
@@ -602,7 +652,7 @@ def highlight_time_gaps(files, output="checked.xlsx", interval=10,time_data_type
     return df
 ############## RUN ###############
 def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,time_char2,time_dischar1,time_dischar2
-                     ,is_fill_checked,time_diff,time_data_type):
+                     ,is_fill_checked,time_diff,time_data_type,merge_second_time):
     try:
         # Chuẩn hóa excel_file
         temp_dir = "/tmp/temp_csv"
@@ -611,12 +661,17 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
         result_text=None
 
         if process_type == "Merge Data":
-            merge_logger_files(excel_file_p, output=excel_path)
+            merge_logger_files(excel_file_p, output=excel_path,tolerance_second = merge_second_time)
             return excel_path,result_text
 
         elif process_type == "Join Data":
             #merge_files_by_time(excel_file_p,excel_path)
-            merge_logger_files_fast(excel_file_p,excel_path)
+            #merge_logger_files_fast(excel_file_p,excel_path)
+            excel_path = os.path.join(temp_dir, "join_data.xlsx")
+            try:
+                merge_logger_files_keep_file1_columns(excel_file_p, excel_path)
+            except Exception as e:
+                gr.Error("join e: ",e)
             return excel_path,result_text
         
         elif process_type == "Phase Transition Time":
@@ -784,6 +839,11 @@ def build_stats_tab():
             value="A-Z",
             label="File data sorting method"
         )
+
+    merge_second_time = gr.Number(
+                      label="Merge time (Seconds)",
+                      minimum=1,
+                      value=300 )
     is_fill_checked = gr.Checkbox(label="[Phase Transition Time] Fill in the data if any rows are missing", value=True)
     with gr.Accordion("ℹ️ Help", open=False):
         with gr.Row():
@@ -799,6 +859,7 @@ def build_stats_tab():
                         **⛘ Merge**  
                         Gộp các file cùng 1 thời gian lại 1 file.  
                         Lưu ý: File đầu tiên sẽ được dùng làm file chuẩn để ghép các file khác vào
+                        \n\rChỉnh khoảng thời gian Merge ở [Merge time (Seconds)]
 
                         **⛘ Join**  
                         Nối các file lại thành 1 file theo thứ tự thời gian từ cũ đến mới.  
@@ -809,8 +870,7 @@ def build_stats_tab():
                         
                         **⏱️ Check Time**  
                         Kiểm tra dữ liệu thời gian có bị lỗi đoạn nào không. 
-                        
-                        🔴 Đỏ  Missing > 1 ngày
+                        🔴 Đỏ   Missing > 1 ngày
                         🟠 Cam	Missing timestamp (bị mất dữ liệu)
                         🟡 Vàng	Duplicate timestamp
                         🟣 Tím	Logger reset time (thời gian bị quay ngược)
@@ -828,7 +888,7 @@ def build_stats_tab():
         run_process_data,
         inputs=[excel_file_p,
                process_type, low_temp,high_temp,time_char1,time_char2,time_dischar1,time_dischar2
-               ,is_fill_checked,time_diff,time_data_type],
+               ,is_fill_checked,time_diff,time_data_type,merge_second_time],
         outputs=[output_processed_file,result_text]
     )
     
