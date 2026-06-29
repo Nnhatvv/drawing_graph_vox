@@ -1388,7 +1388,10 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                     "Trạng Thái Quạt(switch_1)": "Chu trình chạy quạt",
                     "Trạng Thái Xả Đá(switch_2)": "Chu trình chạy xả đá",
                     "Trạng Thái Máy Nén(switch_3)": "Chu trình chạy máy nén",
-                    "xĐiện Năng Tiêu Thụ(EPI_5_1)":"Điện Năng Tiêu Thụ"
+                    "xĐiện Năng Tiêu Thụ(EPI_5_1)":"Điện Năng Tiêu Thụ",
+                    "y0": "Chu trình chạy máy nén",
+                    "y1": "Chu trình chạy quạt",
+                    "y2": "Chu trình chạy xả đá"
               }"""
         )
             linestyle_input = gr.Textbox(
