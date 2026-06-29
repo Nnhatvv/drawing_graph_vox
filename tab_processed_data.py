@@ -895,7 +895,7 @@ def build_stats_tab():
                         **⛘ Merge**  
                         Gộp các file cùng 1 thời gian lại 1 file.  
                         Lưu ý: File đầu tiên sẽ được dùng làm file chuẩn để ghép các file khác vào
-                        \n\rChỉnh khoảng thời gian Merge ở [Merge time (Seconds)]
+                        Chỉnh khoảng thời gian Merge ở [Merge time (Seconds)]
 
                         **⛘ Join**  
                         Nối các file lại thành 1 file theo thứ tự thời gian từ cũ đến mới.  
