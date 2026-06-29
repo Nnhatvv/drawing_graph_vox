@@ -357,54 +357,6 @@ def merge_logger_files(files, output="merged.xlsx", tolerance_second=5):
 
     return df_base
 
-################## JOIN DATA ############
-# def get_first_time_fast(file_path):
-#     """
-#     chỉ đọc vài dòng đầu để lấy thời gian đầu tiên
-#     """
-#     df_head = load_logger_file(file_path, mode=2, nrows=20)
-#     time_col = detect_time_column(df_head)
-
-#     return df_head[time_col].dropna().iloc[0]
-
-# def merge_logger_files_fast(files, output="join_data.xlsx"):
-
-#     # ===== chuyển object gradio → path =====
-#     file_paths = [f.name for f in files]
-
-#     file_times = []
-
-#     # ===== đọc thời gian đầu tiên mỗi file =====
-#     for file_path in file_paths:
-
-#         first_time = get_first_time_fast(file_path)
-
-#         file_times.append((first_time, file_path))
-
-#     # ===== sort file theo thời gian =====
-#     file_times.sort(key=lambda x: x[0])
-
-#     sorted_files = [f[1] for f in file_times]
-
-#     dfs = []
-
-#     # ===== load file theo thứ tự đúng =====
-#     for file_path in sorted_files:
-
-#         df = load_logger_file(file_path, mode=2)
-
-#         time_col = detect_time_column(df)
-
-#         df = df.sort_values(time_col)
-
-#         dfs.append(df)
-
-#     merged = pd.concat(dfs, ignore_index=True)
-#     # ===== xuất file =====
-#     merged.to_excel(output, index=False)
-#     return merged
-
-
 ################## JOIN DATA KHÔNG TRÙNG + CHỈ GIỮ CỘT CỦA FILE 1 ############
 
 def get_first_time_fast(file_path):
@@ -529,7 +481,83 @@ def merge_logger_files_keep_file1_columns(files, output="join_data.xlsx"):
 
     return merged
 
-################## SPLIT DATA ############
+################## DELETING ZERO DATA ############
+def deleting_zero_data_f(files, output="deleting_zero_data.xlsx"):
+    if not files:
+        raise ValueError("Danh sách files đang rỗng")
+
+    # Lấy file đầu tiên làm base
+    base_path = files[0].name
+
+    df_base = load_logger_file(base_path)
+
+    if df_base.empty:
+        raise ValueError("Cảnh báo: Dữ liệu đầu vào đang trống!")
+        #return df_base
+
+    time_base = detect_time_column(df_base)
+    print("Base time column:", time_base)
+
+    if time_base not in df_base.columns:
+        raise ValueError(f"Không tìm thấy cột thời gian: {time_base}")
+
+    df_base = df_base.sort_values(time_base).reset_index(drop=True)
+
+    # Kiểm tra temp1 temp2 temp3 temp4
+    temp_cols = ["temp1", "temp2", "temp3", "temp4"]
+    missing_cols = [col for col in temp_cols if col not in df_base.columns]
+    if missing_cols:
+        raise ValueError(f"Thiếu các cột: {missing_cols}")
+
+    # Chuyển về số để xử lý cả trường hợp dữ liệu là chuỗi "0"
+    temp_values = df_base[temp_cols].apply(pd.to_numeric, errors="coerce")
+
+    # Dòng nào mà cả 4 cột temp đều bằng 0
+    mask_zero_temp = temp_values.eq(0).all(axis=1)
+
+    df_export = df_base.copy()
+    
+    # SỬA Ở ĐÂY: Dùng np.nan (hoặc None / "") thay vì pd.NA để tránh lỗi tương thích khi to_excel
+    df_export.loc[mask_zero_temp, temp_cols] = np.nan 
+
+    # Xuất file Excel
+    df_export.to_excel(output, index=False)
+
+    # Bôi vàng các ô temp bị xóa
+    try:
+        wb = load_workbook(output)
+        ws = wb.active
+
+        yellow_fill = PatternFill(
+            start_color="FFFF00",
+            end_color="FFFF00",
+            fill_type="solid"
+        )
+
+        # Map tên cột sang số thứ tự cột trong Excel
+        col_index_map = {
+            cell.value: cell.column
+            for cell in ws[1] if cell.value in temp_cols
+        }
+
+        for excel_row, is_zero_temp in enumerate(mask_zero_temp.to_numpy(), start=2):
+            if is_zero_temp:
+                for col in temp_cols:
+                    if col in col_index_map: # Kiểm tra an toàn
+                        cell = ws.cell(
+                            row=excel_row,
+                            column=col_index_map[col]
+                        )
+                        cell.fill = yellow_fill
+
+        wb.save(output)
+    except Exception as e:
+        print(f"Lỗi khi định dạng Excel: {e}")
+
+    print("Xử lý xong →", output)
+    print("Số dòng temp1-temp4 đều bằng 0 đã xử lý:", int(mask_zero_temp.sum()))
+
+    return df_export################## SPLIT DATA ############
 
 ############# TRANS TIME ################
 def calc_time_in_range(df, col, low=-1, high=1):
@@ -673,7 +701,15 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
             except Exception as e:
                 gr.Error("join e: ",e)
             return excel_path,result_text
-        
+        elif process_type == "Delete 0":
+            excel_path="deleting_zero_data.xlsx"
+            try:
+                deleting_zero_data_f(excel_file_p, output=excel_path)
+            except Exception as e:
+                # SỬA Ở ĐÂY: Phải là 1 chuỗi string duy nhất
+                gr.Error(f"Lỗi Deleting 0: {str(e)}")
+            return excel_path,result_text
+
         elif process_type == "Phase Transition Time":
             df = load_logger_file(excel_file_p[0])
             try:
@@ -806,7 +842,7 @@ def build_stats_tab():
     
 
     process_type = gr.Radio(
-            ["Time over", "Door", "Merge Data", "Join Data","Phase Transition Time","Check Time"],
+            ["Time over", "Door", "Merge Data", "Join Data","Phase Transition Time","Check Time","Delete 0"],
             value="Phase Transition Time",
             label="Chế độ xử lý dữ liệu"
         )
@@ -874,6 +910,10 @@ def build_stats_tab():
                         🟠 Cam	Missing timestamp (bị mất dữ liệu)
                         🟡 Vàng	Duplicate timestamp
                         🟣 Tím	Logger reset time (thời gian bị quay ngược)
+
+                        **🗵 Delete**  
+                        Kiểm tra temp1-4 nếu đều bằng 0 thì xóa đi và bôi vàng. 
+
 
                         """,
               )
