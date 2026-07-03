@@ -702,7 +702,7 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
                 gr.Error("join e: ",e)
             return excel_path,result_text
         elif process_type == "Delete 0":
-            excel_path="deleting_zero_data.xlsx"
+            excel_path = os.path.join(temp_dir,"deleting_zero_data.xlsx")
             try:
                 deleting_zero_data_f(excel_file_p, output=excel_path)
             except Exception as e:
