@@ -699,7 +699,7 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
             try:
                 merge_logger_files_keep_file1_columns(excel_file_p, excel_path)
             except Exception as e:
-                gr.Error("join e: ",e)
+                raise gr.Error("join e: ",e)
             return excel_path,result_text
         elif process_type == "Delete 0":
             excel_path = os.path.join(temp_dir,"deleting_zero_data.xlsx")
@@ -707,7 +707,11 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
                 deleting_zero_data_f(excel_file_p, output=excel_path)
             except Exception as e:
                 # SỬA Ở ĐÂY: Phải là 1 chuỗi string duy nhất
-                gr.Error(f"Lỗi Deleting 0: {str(e)}")
+                raise gr.Error(f"Lỗi Deleting 0: {str(e)}")
+                
+            if not os.path.exists(excel_path):
+                raise gr.Error("Không tạo được file Excel output")
+        
             return excel_path,result_text
 
         elif process_type == "Phase Transition Time":
