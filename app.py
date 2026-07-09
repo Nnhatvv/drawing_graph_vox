@@ -1397,12 +1397,12 @@ with gr.Blocks(title="Thermal Experiment Plotter"
             linestyle_input = gr.Textbox(
               label="Line style (TEXT)",
               lines=1,
-              value="""":","--","-","-","-","-","--","--"  """
+              value=""""--","--","-","-","-","-","--",":"  """
                 )
             markers_input = gr.Textbox(
               label="Markers (TEXT)",
               lines=1,
-              value=""""None", "None", "None", "v", "None", "*", "None", "x", "+"  """
+              value=""""None", "None", "None", "x", "None", "*", "None", "None", "+"    """
         )
 
         with gr.Accordion("⚙ IoT Mode Settings", open=False):
