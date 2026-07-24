@@ -557,7 +557,81 @@ def deleting_zero_data_f(files, output="deleting_zero_data.xlsx"):
     print("Xử lý xong →", output)
     print("Số dòng temp1-temp4 đều bằng 0 đã xử lý:", int(mask_zero_temp.sum()))
 
-    return df_export################## SPLIT DATA ############
+    return df_export
+
+################## SPLIT DATA ############
+
+def cut_data_by_time(files, start_time, end_time, output="cut_data.xlsx"):
+    """
+    Cắt dữ liệu trong khoảng thời gian [start_time, end_time] và xuất ra Excel.
+
+    Parameters
+    ----------
+    files : list | object | str
+        Danh sách file từ gr.File(file_count="multiple"), một file Gradio,
+        hoặc đường dẫn file. Chỉ sử dụng file đầu tiên.
+    start_time, end_time : str | datetime | pandas.Timestamp
+        Thời gian bắt đầu và kết thúc. Hai mốc đều được lấy (inclusive).
+    output : str
+        Đường dẫn file Excel đầu ra.
+    """
+    if not files:
+        raise ValueError("Chưa chọn file dữ liệu")
+
+    # Chuẩn hóa đầu vào về một file duy nhất
+    file_obj = files[0] if isinstance(files, (list, tuple)) else files
+    file_path = getattr(file_obj, "name", file_obj)
+
+    if not file_path:
+        raise ValueError("Không xác định được đường dẫn file")
+
+    if start_time in (None, "") or end_time in (None, ""):
+        raise ValueError("Vui lòng chọn đầy đủ thời gian bắt đầu và kết thúc")
+
+    start_dt = pd.to_datetime(start_time, errors="coerce")
+    end_dt = pd.to_datetime(end_time, errors="coerce")
+
+    if pd.isna(start_dt):
+        raise ValueError(f"Thời gian bắt đầu không hợp lệ: {start_time}")
+    if pd.isna(end_dt):
+        raise ValueError(f"Thời gian kết thúc không hợp lệ: {end_time}")
+    if start_dt > end_dt:
+        raise ValueError("Thời gian bắt đầu phải nhỏ hơn hoặc bằng thời gian kết thúc")
+
+    df = load_logger_file(file_path, mode=2)
+    if df.empty:
+        raise ValueError("File dữ liệu đang trống")
+
+    time_col = detect_time_column(df)
+    df[time_col] = pd.to_datetime(df[time_col], errors="coerce")
+    df = df.dropna(subset=[time_col]).copy()
+
+    data_min = df[time_col].min()
+    data_max = df[time_col].max()
+
+    mask = df[time_col].between(start_dt, end_dt, inclusive="both")
+    df_cut = df.loc[mask].copy().sort_values(time_col).reset_index(drop=True)
+
+    if df_cut.empty:
+        raise ValueError(
+            "Không có dữ liệu trong khoảng thời gian đã chọn. "
+            f"Dữ liệu hiện có từ {data_min} đến {data_max}."
+        )
+
+    output_dir = os.path.dirname(output)
+    if output_dir:
+        os.makedirs(output_dir, exist_ok=True)
+
+    df_cut.to_excel(output, index=False)
+
+    print("Đã cắt dữ liệu:", output)
+    print("Cột thời gian:", time_col)
+    print("Từ:", df_cut[time_col].min())
+    print("Đến:", df_cut[time_col].max())
+    print("Số dòng:", len(df_cut))
+
+    return df_cut
+
 
 ############# TRANS TIME ################
 def calc_time_in_range(df, col, low=-1, high=1):
@@ -680,7 +754,7 @@ def highlight_time_gaps(files, output="checked.xlsx", interval=10,time_data_type
     return df
 ############## RUN ###############
 def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,time_char2,time_dischar1,time_dischar2
-                     ,is_fill_checked,time_diff,time_data_type,merge_second_time):
+                     ,is_fill_checked,time_diff,time_data_type,merge_second_time,cut_start_time,cut_end_time):
     try:
         # Chuẩn hóa excel_file
         temp_dir = "/tmp/temp_csv"
@@ -688,7 +762,23 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
         excel_path = os.path.join(temp_dir, "processed.xlsx")
         result_text=None
 
-        if process_type == "Merge Data":
+        if process_type == "Cut Data":
+            excel_path = os.path.join(temp_dir, "cut_data.xlsx")
+            df_cut = cut_data_by_time(
+                excel_file_p,
+                start_time=cut_start_time,
+                end_time=cut_end_time,
+                output=excel_path,
+            )
+            result_text = (
+                "### Cut Data Result\n"
+                f"- Số dòng: **{len(df_cut)}**<br>"
+                f"- Thời gian bắt đầu: **{cut_start_time}**<br>"
+                f"- Thời gian kết thúc: **{cut_end_time}**"
+            )
+            return excel_path, result_text
+
+        elif process_type == "Merge Data":
             merge_logger_files(excel_file_p, output=excel_path,tolerance_second = merge_second_time)
             return excel_path,result_text
 
@@ -846,7 +936,7 @@ def build_stats_tab():
     
 
     process_type = gr.Radio(
-            ["Time over", "Door", "Merge Data", "Join Data","Phase Transition Time","Check Time","Delete 0"],
+            ["Time over", "Door", "Merge Data", "Join Data", "Cut Data", "Phase Transition Time", "Check Time", "Delete 0"],
             value="Phase Transition Time",
             label="Chế độ xử lý dữ liệu"
         )
@@ -884,6 +974,18 @@ def build_stats_tab():
                       label="Merge time (Seconds)",
                       minimum=1,
                       value=300 )
+
+    with gr.Row():
+        cut_start_time = gr.DateTime(
+            label="[Cut Data] Thời gian bắt đầu",
+            include_time=True,
+            type="string",
+        )
+        cut_end_time = gr.DateTime(
+            label="[Cut Data] Thời gian kết thúc",
+            include_time=True,
+            type="string",
+        )
     is_fill_checked = gr.Checkbox(label="[Phase Transition Time] Fill in the data if any rows are missing", value=True)
     with gr.Accordion("ℹ️ Help", open=False):
         with gr.Row():
@@ -903,6 +1005,10 @@ def build_stats_tab():
 
                         **⛘ Join**  
                         Nối các file lại thành 1 file theo thứ tự thời gian từ cũ đến mới.  
+
+                        **✂️ Cut Data**  
+                        Cắt dữ liệu của file đầu tiên theo thời gian bắt đầu và kết thúc.  
+                        Hai mốc thời gian đều được giữ lại nếu tồn tại trong dữ liệu.  
 
                         **📈 Phase Transition Time**  
                         Tính thời gian chuyển pha: từ Low Temp. đến High Temp.  
@@ -932,7 +1038,7 @@ def build_stats_tab():
         run_process_data,
         inputs=[excel_file_p,
                process_type, low_temp,high_temp,time_char1,time_char2,time_dischar1,time_dischar2
-               ,is_fill_checked,time_diff,time_data_type,merge_second_time],
+               ,is_fill_checked,time_diff,time_data_type,merge_second_time,cut_start_time,cut_end_time],
         outputs=[output_processed_file,result_text]
     )
     
