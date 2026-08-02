@@ -633,6 +633,140 @@ def cut_data_by_time(files, start_time, end_time, output="cut_data.xlsx"):
     return df_cut
 
 
+def _format_mode_for_sheet(mode_value):
+    """Chuẩn hóa giá trị Mode để dùng trong tên sheet Excel."""
+    if pd.isna(mode_value):
+        return "NA"
+
+    # Tránh tên kiểu 1.0 khi Mode thực tế là số nguyên 1
+    if isinstance(mode_value, (int, np.integer)):
+        mode_text = str(int(mode_value))
+    elif isinstance(mode_value, (float, np.floating)) and float(mode_value).is_integer():
+        mode_text = str(int(mode_value))
+    else:
+        mode_text = str(mode_value).strip()
+
+    # Các ký tự Excel không cho phép trong tên sheet: \ / ? * [ ] :
+    mode_text = re.sub(r"[\\/\?\*\[\]:]", "_", mode_text)
+    return mode_text or "NA"
+
+
+def _make_unique_sheet_name(base_name, used_names):
+    """Tạo tên sheet duy nhất, tối đa 31 ký tự theo giới hạn Excel."""
+    max_len = 31
+    base_name = base_name[:max_len]
+    candidate = base_name
+    counter = 2
+
+    while candidate.lower() in used_names:
+        suffix = f"_{counter}"
+        candidate = f"{base_name[:max_len - len(suffix)]}{suffix}"
+        counter += 1
+
+    used_names.add(candidate.lower())
+    return candidate
+
+
+def split_data_by_mode(files, output="split_by_mode.xlsx", mode_col="Mode"):
+    """
+    Chia dữ liệu thành nhiều sheet theo từng đoạn Mode liên tiếp.
+
+    Quy tắc tên sheet:
+    - Cùng ngày: DDMM_Mode, ví dụ 3107_1
+    - Khác ngày: DDMM-DDMM_Mode, ví dụ 3107-0108_3
+    - Nếu tên bị trùng: tự thêm _2, _3, ...
+
+    Chỉ sử dụng file đầu tiên nếu người dùng tải nhiều file.
+    """
+    if not files:
+        raise ValueError("Chưa chọn file dữ liệu")
+
+    file_obj = files[0] if isinstance(files, (list, tuple)) else files
+    file_path = getattr(file_obj, "name", file_obj)
+
+    if not file_path:
+        raise ValueError("Không xác định được đường dẫn file")
+
+    df = load_logger_file(file_path, mode=2)
+    if df.empty:
+        raise ValueError("File dữ liệu đang trống")
+
+    time_col = detect_time_column(df)
+
+    if mode_col not in df.columns:
+        # Cho phép tên cột khác chữ hoa/chữ thường, ví dụ mode hoặc MODE
+        mode_matches = [
+            col for col in df.columns
+            if str(col).strip().lower() == mode_col.lower()
+        ]
+        if not mode_matches:
+            raise ValueError(
+                f"Không tìm thấy cột '{mode_col}'. "
+                f"Các cột hiện có: {list(df.columns)}"
+            )
+        mode_col = mode_matches[0]
+
+    df[time_col] = pd.to_datetime(df[time_col], errors="coerce")
+    invalid_time_count = int(df[time_col].isna().sum())
+    df = df.dropna(subset=[time_col]).copy()
+
+    if df.empty:
+        raise ValueError("Không có dòng nào chứa thời gian hợp lệ")
+
+    # Luôn xử lý từ thời gian cũ đến mới để xác định đúng từng chu kỳ Mode.
+    df = df.sort_values(time_col, kind="stable").reset_index(drop=True)
+
+    # Dùng chuỗi đặc biệt cho ô Mode trống để các dòng trống liên tiếp nằm cùng một đoạn.
+    mode_for_group = df[mode_col].astype("object").where(
+        df[mode_col].notna(),
+        "__MODE_NA__",
+    )
+    segment_id = mode_for_group.ne(mode_for_group.shift()).cumsum()
+
+    output_dir = os.path.dirname(output)
+    if output_dir:
+        os.makedirs(output_dir, exist_ok=True)
+
+    used_names = set()
+    segment_summaries = []
+
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        for _, segment in df.groupby(segment_id, sort=False):
+            segment = segment.copy().reset_index(drop=True)
+            start_dt = segment[time_col].iloc[0]
+            end_dt = segment[time_col].iloc[-1]
+            mode_value = segment[mode_col].iloc[0]
+
+            start_name = start_dt.strftime("%d%m")
+            end_name = end_dt.strftime("%d%m")
+            mode_name = _format_mode_for_sheet(mode_value)
+
+            if start_dt.date() == end_dt.date():
+                base_sheet_name = f"{start_name}_{mode_name}"
+            else:
+                base_sheet_name = f"{start_name}-{end_name}_{mode_name}"
+
+            sheet_name = _make_unique_sheet_name(base_sheet_name, used_names)
+            segment.to_excel(writer, sheet_name=sheet_name, index=False)
+
+            segment_summaries.append({
+                "sheet_name": sheet_name,
+                "mode": None if pd.isna(mode_value) else mode_value,
+                "start_time": start_dt,
+                "end_time": end_dt,
+                "rows": len(segment),
+            })
+
+    print("Đã chia dữ liệu theo Mode:", output)
+    print("Cột thời gian:", time_col)
+    print("Cột Mode:", mode_col)
+    print("Số sheet đã tạo:", len(segment_summaries))
+    if invalid_time_count:
+        print("Số dòng bị bỏ do thời gian không hợp lệ:", invalid_time_count)
+
+    return segment_summaries
+
+
 ############# TRANS TIME ################
 def calc_time_in_range(df, col, low=-1, high=1):
 
@@ -776,6 +910,26 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
                 f"- Thời gian bắt đầu: **{cut_start_time}**<br>"
                 f"- Thời gian kết thúc: **{cut_end_time}**"
             )
+            return excel_path, result_text
+
+        elif process_type == "Split By Mode":
+            excel_path = os.path.join(temp_dir, "split_by_mode.xlsx")
+            segment_summaries = split_data_by_mode(
+                excel_file_p,
+                output=excel_path,
+            )
+
+            summary_lines = [
+                "### Split By Mode Result",
+                f"- Số sheet đã tạo: **{len(segment_summaries)}**<br>",
+            ]
+            for item in segment_summaries:
+                summary_lines.append(
+                    f"- **{item['sheet_name']}**: Mode {item['mode']}, "
+                    f"{item['start_time']} → {item['end_time']}, "
+                    f"{item['rows']} dòng<br>"
+                )
+            result_text = "\n".join(summary_lines)
             return excel_path, result_text
 
         elif process_type == "Merge Data":
@@ -936,7 +1090,7 @@ def build_stats_tab():
     
 
     process_type = gr.Radio(
-            ["Time over", "Door", "Merge Data", "Join Data", "Cut Data", "Phase Transition Time", "Check Time", "Delete 0"],
+            ["Time over", "Door", "Merge Data", "Join Data", "Cut Data", "Split By Mode", "Phase Transition Time", "Check Time", "Delete 0"],
             value="Phase Transition Time",
             label="Chế độ xử lý dữ liệu"
         )
@@ -1009,6 +1163,10 @@ def build_stats_tab():
                         **✂️ Cut Data**  
                         Cắt dữ liệu của file đầu tiên theo thời gian bắt đầu và kết thúc.  
                         Hai mốc thời gian đều được giữ lại nếu tồn tại trong dữ liệu.  
+
+                        **🧩 Split By Mode**  
+                        Chia file đầu tiên thành nhiều sheet theo từng đoạn Mode liên tiếp.  
+                        Tên sheet: DDMM_Mode hoặc DDMM-DDMM_Mode nếu đoạn dữ liệu qua ngày.  
 
                         **📈 Phase Transition Time**  
                         Tính thời gian chuyển pha: từ Low Temp. đến High Temp.  
