@@ -494,8 +494,12 @@ def ve_bieu_do(
         now = datetime.datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
         graph_title = now.strftime("unnamed chart %Y-%m-%d %H-%M-%S")
     else:
-        # Thay thế ký tự không hợp lệ trong Windows filename thành dấu gạch ngang
-        safe_name = re.sub(r'[\\/*?:"<>|]', "-", graph_title)
+        # 1. Thay thế ký tự xuống dòng (\n, \r) thành khoảng trắng hoặc dấu gạch nối
+        clean_title = graph_title.replace("\n", " - ").replace("\r", "")
+        # 2. Thay thế các ký tự cấm của Windows thành dấu gạch ngang
+        safe_name = re.sub(r'[\\/*?:"<>|]', "-", clean_title)
+        # 3. Thu gọn các khoảng trắng thừa
+        safe_name = re.sub(r'\s+', ' ', safe_name).strip()
         
     img_path = f"{safe_name}.png"
     plt.savefig(img_path, dpi=300, bbox_inches="tight")
