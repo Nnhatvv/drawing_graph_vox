@@ -19,12 +19,15 @@ import numpy as np
 
 from types import SimpleNamespace
 
+from auto_mode_image_report_v8_parallel_cache import split_data_by_mode_segments
+
 #!pip install python-pptx
 # from google.colab import userdata
 # BLYNK_TOKEN_API=userdata.get('BLYNK_TOKEN_API')
 
 # #BLYNK_TOKEN_API = os.environ["BLYNK_TOKEN_API"]
 
+#BLYNK_TOKEN_API =""
 
 from csv_excel_grouper import CSVExcelGrouper
 from generator import images_to_pptx_from_paths,extract_off_periods, plot_off_time_from_raw, extract_temp_above_periods, plot_temp_above_time_from_raw,add_18line_column,draw_ex,draw_comparison_chart_sensor
@@ -33,7 +36,7 @@ from utils_df import cut_df_by_hours,install_dependencies, get_secrets
 from tab_processed_data import build_stats_tab
 from tab_consumption_data import build_consumption_tab
 
-install_dependencies()
+#install_dependencies()
 BLYNK_TOKEN_API = get_secrets()
 
 from pptx import Presentation
@@ -116,7 +119,7 @@ def ve_bieu_do(
     off_time_mode,
     config
 ):
-        # =====================================================
+    # =====================================================
     # CONFIG
     # =====================================================
 
@@ -188,7 +191,7 @@ def ve_bieu_do(
 
     split_labels = font_ps.split_labels
 
-####### COMPARING MODE ######
+    ####### COMPARING MODE ######
     comparing_sensor = cfg.process_mode_value
 
     if comparing_sensor == "IoT":
@@ -218,7 +221,7 @@ def ve_bieu_do(
     if mean_time == 0:
       df_resampled = df
     else:
-      df_resampled = df.resample(f"{mean_time}T").mean(numeric_only=True)
+      df_resampled = df.resample(f"{mean_time}min").mean(numeric_only=True)
 
     df_resampled["phút"] = (df_resampled.index - df_resampled.index[0]).total_seconds() / 60
     df_resampled["giờ"] = df_resampled["phút"] / 60
@@ -363,8 +366,18 @@ def ve_bieu_do(
                     color=colors_ax2[i % len(colors_ax2)], linewidth=2.5
                 )
 
-            ax2.set_ylabel(x2_axis_title,  fontsize=front_size_label, fontweight=fontweight_def,labelpad=labelpad_y_title)
-
+            if x2_axis_title=="Default":
+                if ("Active Import Power" in energy_cols) and ("Compressor" in energy_cols):
+                    # Cột "Active Import Power" có trong file dữ liệu và đã được đưa vào energy_cols
+                    x2_axis_title="Công suất (KW) và Trạng thái hoạt động"
+            
+                elif "Active Import Power" in energy_cols:
+                    x2_axis_title="Công suất (KW)"
+                else:
+                    x2_axis_title="Trạng thái hoạt động"
+                
+            ax2.set_ylabel(x2_axis_title,  fontsize=front_size_label, fontweight=fontweight_def,labelpad=labelpad_y_title) 
+               
 
             #from matplotlib.ticker import MaxNLocator
 
@@ -480,8 +493,11 @@ def ve_bieu_do(
     if graph_title == "":
         now = datetime.datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
         graph_title = now.strftime("unnamed chart %Y-%m-%d %H-%M-%S")
+    else:
+        # Thay thế ký tự không hợp lệ trong Windows filename thành dấu gạch ngang
+        safe_name = re.sub(r'[\\/*?:"<>|]', "-", graph_title)
         
-    img_path = f"{graph_title}.png"
+    img_path = f"{safe_name}.png"
     plt.savefig(img_path, dpi=300, bbox_inches="tight")
     plt.close()
 
@@ -632,6 +648,7 @@ def run_plot(config):
     offset_max = config["offset_max"]
     scale_temp = config["scale_temp"]
 
+
     charging_title = config["charging_title"]
     discharging_title = config["discharging_title"]
 
@@ -697,6 +714,8 @@ def run_plot(config):
 
     #
     is_ffill_value = config["is_ffill_value"]
+
+    is_only_ai_label_value = config["is_only_ai_label_value"]
     
     # Kiểm tra nếu chưa đổi tên người thực hiện thì không cho xử lý
     if show_executor == True and executor_name == "Sửa lại thành tên người thực hiện":
@@ -1011,6 +1030,12 @@ def run_plot(config):
     # ==========================================================
     # 4️⃣ PLOT CONFIG
     # ==========================================================
+    if is_only_ai_label_value:
+        scale_temp=1
+        mean_time=10
+        # Xóa key xActive Import Power (hoặc Active Import Power nếu có) khỏi labels2
+        labels2.pop("Active Import Power", None)
+
     plot_config = build_plot_config(
         labels,
         labels2,
@@ -1065,8 +1090,7 @@ def run_plot(config):
     # 2 = ABOVE TEMP
     # 3 = cả hai
 
-    if process_mode_value != "Laboratory":
-
+    if process_mode_value != "Laboratory" and process_mode_value != "AI":
         if off_time_check and above_temp_time_check:
             off_time_mode = 3
 
@@ -1149,7 +1173,91 @@ def run_plot(config):
         )
         image_paths.append(img)
         df_time_cut.to_excel("/tmp/cutting_file.xlsx", index=False)
+    
+    # ==========================================================
+    # VẼ THEO TỪNG PHÂN ĐOẠN MODE (AI)
+    # ==========================================================
+    # if plot_mode == "AI":
+    #     # Xác định cột thời gian đang có trong DataFrame
+    #     time_col = "datetime" if "datetime" in df_charging.columns else "Time"
 
+    #     # Lấy danh sách các phân đoạn mode
+    #     segments = split_data_by_mode_segments(df_charging, time_col=time_col)
+
+    #     for seg in segments:
+    #         # Lọc dữ liệu thuộc khoảng thời gian của từng mode
+    #         df_seg = df_charging[
+    #             (df_charging[time_col] >= seg["start_time"]) & 
+    #             (df_charging[time_col] <= seg["end_time"])
+    #         ].copy()
+
+    #         if df_seg.empty:
+    #             continue
+
+    #         # Tên biểu đồ lấy theo tiêu đề slide (seg['title'])
+    #         graph_title = seg["title"]
+    #         mode_label = f"Mode_{seg['mode']}_{seg['start_time'].strftime('%Y%m%d_%H%M%S')}"
+
+    #         img = ve_bieu_do(
+    #             df=df_seg,
+    #             graph_title=graph_title,
+    #             mode_label=mode_label,
+    #             off_time_mode=off_time_mode,
+    #             config=plot_config
+    #         )
+    #         image_paths.append(img)
+    if plot_mode == "AI":
+        # Xác định cột thời gian đang có trong DataFrame
+        time_col = "datetime" if "datetime" in df_charging.columns else "Time"
+
+        # Lấy danh sách các phân đoạn mode
+        segments = split_data_by_mode_segments(df_charging, time_col=time_col)
+
+        for seg in segments:
+            # Lọc dữ liệu thuộc khoảng thời gian của từng mode
+            df_seg = df_charging[
+                (df_charging[time_col] >= seg["start_time"]) & 
+                (df_charging[time_col] <= seg["end_time"])
+            ].copy()
+
+            if df_seg.empty:
+                continue
+
+            # Tạo bản copy config riêng cho từng segment
+            seg_plot_config = dict(plot_config)
+            seg_labels2 = dict(plot_config["labels2"])
+
+            # Kiểm tra nếu là chế độ xả (Mode 3) thì xóa Compressor và Defrost
+            if seg["mode"] == 3:
+                # Xóa các key máy nén và xả đá
+                keys_to_remove = [
+                    "Compressor", 
+                    "Defrost",
+                    "s2 - Heater(switch_2)", 
+                    "s3 - SV(switch_3)",
+                    "Trạng Thái Xả Đá(switch_2)", 
+                    "Trạng Thái Máy Nén(switch_3)",
+                    "y0", 
+                    "y2"
+                ]
+                for k in keys_to_remove:
+                    seg_labels2.pop(k, None)
+
+            seg_plot_config["labels2"] = seg_labels2
+
+            # Tên biểu đồ lấy theo tiêu đề slide (seg['title'])
+            graph_title = seg["title"]
+            mode_label = f"Mode_{seg['mode']}_{seg['start_time'].strftime('%Y%m%d_%H%M%S')}"
+
+            img = ve_bieu_do(
+                df=df_seg,
+                graph_title=graph_title,
+                mode_label=mode_label,
+                off_time_mode=off_time_mode,
+                config=seg_plot_config
+            )
+            image_paths.append(img)
+    
     # ==========================================================
     # 6️⃣ ZIP EXPORT
     # ==========================================================
@@ -1234,7 +1342,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                                   minimum=0,
                                   value=5)
             process_mode = gr.Radio(
-            ["Laboratory", "VOX Cool", "VEEVOX","IoT"],
+            ["Laboratory", "VOX Cool", "VEEVOX","IoT","AI"],
             value=process_mode_setting,
             label="Chế độ xử lý dữ liệu"
         )
@@ -1263,7 +1371,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
 
         with gr.Row():
           plot_mode = gr.Radio(
-            ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai","Vẽ theo số giờ đầu"],
+            ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai","Vẽ theo số giờ đầu","AI"],
             value="Vẽ cả file",
             label="Chế độ vẽ biểu đồ"
         )
@@ -1293,7 +1401,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                   label="X left axis title"
               )
               x2_axis_title = gr.Textbox(
-                value="Công suất (KW) và Trạng thái hoạt động",   #Power (KW) and Operation status
+                value="Default", #Công suất (KW) và Trạng thái hoạt động  #Power (KW) and Operation status
                 label="X right axis title"
               )
             y_axis_title = gr.Textbox(
@@ -1303,6 +1411,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
             with gr.Row():
                 split_labels = gr.Checkbox(label="Chia đôi labels", value=False)
                 is_ffill_value = gr.Checkbox(label="Lấp ô dữ liệu trống", value=True)
+                is_only_ai_label_value = gr.Checkbox(label="Chỉ vẽ label AI", value=True)
 
             with gr.Row("Labels Setting"):
                 title_graph_size = gr.Number(
@@ -1496,6 +1605,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
 
             "split_labels":split_labels,
             "is_ffill_value":is_ffill_value,
+            "is_only_ai_label_value":is_only_ai_label_value,
 
         }
         plot_config_state = gr.State()
