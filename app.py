@@ -1034,7 +1034,7 @@ def run_plot(config):
     # ==========================================================
     # 4️⃣ PLOT CONFIG
     # ==========================================================
-    if is_only_ai_label_value:
+    if is_only_ai_label_value and  plot_mode == "AI":
         scale_temp=1
         mean_time=10
         # Xóa key xActive Import Power (hoặc Active Import Power nếu có) khỏi labels2
