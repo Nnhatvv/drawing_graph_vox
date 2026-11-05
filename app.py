@@ -489,19 +489,21 @@ def ve_bieu_do(
     except Exception as e:
       raise gr.Warning(f"Lỗi: {e}")
 
-    #img_path = f"{file_stub}_{mode_label}.png" 
-    if graph_title == "":
+    # =====================================================
+    # TẠO TÊN FILE PNG AN TOÀN
+    # =====================================================
+
+    # Nếu tiêu đề trống hoặc chỉ chứa khoảng trắng
+    if not graph_title or not graph_title.strip():
         now = datetime.datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
-        graph_title = now.strftime("unnamed chart %Y-%m-%d %H-%M-%S")
+        safe_name = now.strftime("unnamed_chart_%Y-%m-%d_%H-%M-%S")
     else:
-        # 1. Thay thế ký tự xuống dòng (\n, \r) thành khoảng trắng hoặc dấu gạch nối
         clean_title = graph_title.replace("\n", " - ").replace("\r", "")
-        # 2. Thay thế các ký tự cấm của Windows thành dấu gạch ngang
         safe_name = re.sub(r'[\\/*?:"<>|]', "-", clean_title)
-        # 3. Thu gọn các khoảng trắng thừa
         safe_name = re.sub(r'\s+', ' ', safe_name).strip()
-        
+
     img_path = f"{safe_name}.png"
+
     plt.savefig(img_path, dpi=300, bbox_inches="tight")
     plt.close()
 
