@@ -146,6 +146,7 @@ def ve_bieu_do(
     x_axis_title = cfg.x_axis_title
     y_axis_title = cfg.y_axis_title
     x2_axis_title = cfg.x2_axis_title
+    language = cfg.language
 
     file_stub = cfg.file_stub
 
@@ -171,6 +172,8 @@ def ve_bieu_do(
     front_size_legend = font_ps.legend_size
 
     plot_graph_width_def = font_ps.plot_width
+
+    dpi_setting = getattr(font_ps, "dpi_setting", 300)
 
     fontweight_def = font_ps.fontweight
 
@@ -234,17 +237,17 @@ def ve_bieu_do(
     x_axis_title_default = ""
     if x_time_type == "Minutes":
         x_data = df_resampled["phút"]
-        x_axis_title_default ="Thời gian (Phút)" # Time (Minutes)
+        x_axis_title_default = "Time (Minutes)" if language == "EN" else "Thời gian (Phút)"
         ax1.xaxis.set_major_locator(MaxNLocator(nbins=9, integer=True))
 
     elif x_time_type == "Hours":
         x_data = df_resampled["giờ"]
-        x_axis_title_default ="Thời gian (Giờ)"  # Time (Hours)
+        x_axis_title_default = "Time (Hours)" if language == "EN" else "Thời gian (Giờ)"
         ax1.xaxis.set_major_locator(MaxNLocator(nbins=9, integer=True))
 
     else:
         x_data = df_resampled.index
-        x_axis_title_default ="Thời gian" # Datetime
+        x_axis_title_default = "Time" if language == "EN" else "Thời gian"
         ax1.xaxis.set_major_formatter(mdates.DateFormatter('%Hh %d-%m'))
         ax1.xaxis.set_major_locator(mdates.AutoDateLocator())
         plt.setp(ax1.xaxis.get_majorticklabels(), rotation=90)
@@ -305,7 +308,8 @@ def ve_bieu_do(
     #     gr.Warning(f"Không tìm thấy dữ liệu cho: {', '.join(sorted(missing))}")
 
 
-    ax1.set_ylabel(y_axis_title, fontweight=fontweight_def, fontsize=front_size_label,labelpad=labelpad_y_title)
+    y_axis_title_display = ("Temperature (°C)" if language == "EN" else "Nhiệt độ (°C)") if not str(y_axis_title or "").strip() or str(y_axis_title).strip() == "Default" else y_axis_title
+    ax1.set_ylabel(y_axis_title_display, fontweight=fontweight_def, fontsize=front_size_label,labelpad=labelpad_y_title)
     ax1.grid(axis="y")
 
     if plot_sensors:
@@ -369,12 +373,12 @@ def ve_bieu_do(
             if x2_axis_title=="Default":
                 if ("Active Import Power" in energy_cols) and ("Compressor" in energy_cols):
                     # Cột "Active Import Power" có trong file dữ liệu và đã được đưa vào energy_cols
-                    x2_axis_title="Công suất (KW) và Trạng thái hoạt động"
+                    x2_axis_title = "Power (kW) and Operating Status" if language == "EN" else "Công suất (kW) và Trạng thái hoạt động"
             
                 elif "Active Import Power" in energy_cols:
-                    x2_axis_title="Công suất (KW)"
+                    x2_axis_title = "Power (kW)" if language == "EN" else "Công suất (kW)"
                 else:
-                    x2_axis_title="Trạng thái hoạt động"
+                    x2_axis_title = "Operating Status" if language == "EN" else "Trạng thái hoạt động"
                 
             ax2.set_ylabel(x2_axis_title,  fontsize=front_size_label, fontweight=fontweight_def,labelpad=labelpad_y_title) 
                
@@ -504,7 +508,7 @@ def ve_bieu_do(
 
     img_path = f"{safe_name}.png"
 
-    plt.savefig(img_path, dpi=300, bbox_inches="tight")
+    plt.savefig(img_path, dpi=dpi_setting, bbox_inches="tight")
     plt.close()
 
     return img_path
@@ -545,6 +549,7 @@ def build_font_config(
     labelpad_x_title,
     labelpad_y_title,
     above_time_duration,
+    dpi_setting,
     split_labels,
 ):
 
@@ -572,6 +577,8 @@ def build_font_config(
 
         above_time_duration=above_time_duration,   
 
+        dpi_setting=dpi_setting,
+
         split_labels=split_labels,
     )
 
@@ -597,7 +604,8 @@ def build_plot_config(
     process_mode_value,
     is_ffill_value,
     iot_param,
-    font_param
+    font_param,
+    language
 ):
 
     return dict(
@@ -635,6 +643,7 @@ def build_plot_config(
         iot_param= iot_param,
 
         font_param=font_param,
+        language=language,
     )
 
 # ===================== MAIN HANDLER =====================
@@ -666,6 +675,8 @@ def run_plot(config):
     x_axis_title = config["x_axis_title"]
     y_axis_title = config["y_axis_title"]
     x2_axis_title = config["x2_axis_title"]
+    language = config["language"]
+    dpi_setting = config["dpi_setting"]
 
     process_mode_value = config["process_mode"]
 
@@ -1021,6 +1032,7 @@ def run_plot(config):
         labelpad_y_title,
 
         above_time_duration,
+        dpi_setting,
 
         split_labels,
     )
@@ -1076,9 +1088,8 @@ def run_plot(config):
 
         iot_param,
 
-        font_param
-
-        
+        font_param,
+        language
     )
 
     # ==========================================================
@@ -1411,7 +1422,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                 label="X right axis title"
               )
             y_axis_title = gr.Textbox(
-                value="Nhiệt độ (°C)", # Temperature (°C)
+                value="Default", # Tự chọn theo Language: VI/EN
                 label="Y axis title"
             )
             with gr.Row():
@@ -1455,6 +1466,10 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                     ["bold", "normal"],
                     label="Fontweight",
                     value="normal")
+                language = gr.Radio(
+                    ["VI", "EN"],
+                    label="Language",
+                    value="VI")
             # off_time_position = gr.Number(label="OFF time label position",
             #                       minimum=0,
             #                       value=0.25)
@@ -1519,6 +1534,10 @@ with gr.Blocks(title="Thermal Experiment Plotter"
               lines=1,
               value=""""None", "None", "None", "x", "None", "*", "None", "None", "+"    """
         )
+            dpi_setting = gr.Number(
+                      label="DPI Setting",
+                      minimum=1,
+                      value=300 )
 
         with gr.Accordion("⚙ IoT Mode Settings", open=False):
             compare_sensor_1 = gr.Textbox(
@@ -1594,6 +1613,8 @@ with gr.Blocks(title="Thermal Experiment Plotter"
             "linestyle_input": linestyle_input,
             "markers_input": markers_input,
             "fontstyle": fontstyle,
+            "language": language,
+            "dpi_setting": dpi_setting,
             "labelpad_x_title": labelpad_x_title,
             "labelpad_y_title": labelpad_y_title,
 
