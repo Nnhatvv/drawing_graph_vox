@@ -105,46 +105,103 @@ def extract_off_periods(
     df_raw,
     power_threshold=1,
     min_duration_min=10,
-    power_cols=("Công Suất(P)","Total Power(P)", "Daily consumption","Công Suất(P_5_1)"),
+    power_cols=("Công Suất(P)", "Total Power(P)", "Daily consumption", "Công Suất(P_5_1)"),
+    state_cols=("sub_label"), # "Compressor"),
 ):
-    """
-    Trả về danh sách các khoảng OFF từ dữ liệu gốc
+    """Xác định khoảng OFF bằng trạng thái máy nén, fallback công suất.
 
-    Returns
-    -------
-    list of dict:
-        {start, end, duration_min}
+    Ưu tiên cột trạng thái có dữ liệu 0/1: sub_label > Compressor.
+    Ô trạng thái trống giữ nguyên trạng thái gần nhất, không giới hạn thời gian.
+    OFF kết thúc tại timestamp ON tiếp theo. Nếu chưa có ON, khoảng OFF
+    được tính đến timestamp cuối của dữ liệu (incomplete=True).
+
+    Nếu không có cột trạng thái hợp lệ, sử dụng thuật toán công suất cũ:
+    OFF khi công suất < power_threshold, kết thúc ở mẫu OFF cuối.
     """
-    df_raw = df_raw.ffill()
     if df_raw.empty:
-        print("❌ Không có dữ liệu")
+        return []
+    if not isinstance(df_raw.index, pd.DatetimeIndex):
+        raise ValueError("Dữ liệu tính OFF cần DatetimeIndex")
+
+    df = df_raw.sort_index(kind="stable").copy()
+    df = df.loc[~df.index.isna()]
+    if df.empty:
         return []
 
-    power_col = next(
-        (c for c in power_cols if c in df_raw.columns),
-        None
-    )
+    # Ưu tiên cột trạng thái máy nén có ít nhất một giá trị hợp lệ.
+    state_col = None
+    state = None
+    for col in state_cols:
+        if col not in df.columns:
+            continue
+        candidate = pd.to_numeric(df[col], errors="coerce")
+        candidate = candidate.where(candidate.isin([0, 1]))
+        if candidate.notna().any():
+            state_col = col
+            state = candidate.ffill()
+            break
+
+    if state_col is not None:
+        is_off = state.eq(0)
+        off_periods = []
+        start = None
+        prev_off = False
+
+        for timestamp, off in zip(df.index, is_off):
+            off = bool(off)
+            if off and not prev_off:
+                start = timestamp
+            elif not off and prev_off and start is not None:
+                duration_min = (timestamp - start).total_seconds() / 60
+                if duration_min >= min_duration_min:
+                    off_periods.append({
+                        "start": start,
+                        "end": timestamp,
+                        "duration_min": duration_min,
+                        "incomplete": False,
+                        "source": state_col,
+                    })
+                start = None
+            prev_off = off
+
+        if prev_off and start is not None:
+            end = df.index[-1]
+            duration_min = (end - start).total_seconds() / 60
+            if duration_min >= min_duration_min:
+                off_periods.append({
+                    "start": start,
+                    "end": end,
+                    "duration_min": duration_min,
+                    "incomplete": True,
+                    "source": state_col,
+                })
+        return off_periods
+
+    power_col = next((col for col in power_cols if col in df.columns), None)
     if power_col is None:
-        raise ValueError("Không tìm thấy cột power")
+        raise ValueError(
+            "Không tìm thấy trạng thái máy nén hợp lệ (sub_label/Compressor) "
+            "hoặc cột công suất hỗ trợ"
+        )
 
-    df = df_raw.copy()
-    df["is_off"] = df[power_col] < power_threshold
+    # Tương thích với phương pháp công suất hiện có.
+    df = df.ffill()
+    power = pd.to_numeric(df[power_col], errors="coerce")
+    df["is_off"] = power < power_threshold
     df["grp"] = (df["is_off"] != df["is_off"].shift()).cumsum()
- 
-    off_periods = []
 
+    off_periods = []
     for _, g in df[df["is_off"]].groupby("grp"):
         start = g.index[0]
         end = g.index[-1]
-        dur_min = (end - start).total_seconds() / 60
-        #print("dur_min = ",dur_min)
-        if dur_min >= min_duration_min:
+        duration_min = (end - start).total_seconds() / 60
+        if duration_min >= min_duration_min:
             off_periods.append({
                 "start": start,
                 "end": end,
-                "duration_min": dur_min
+                "duration_min": duration_min,
+                "source": power_col,
             })
-
     return off_periods
 
 def plot_off_time_from_raw(
@@ -168,9 +225,9 @@ def plot_off_time_from_raw(
         dur_min = int(round(p["duration_min"]))
 
         # ===== X PHẢI CÙNG KIỂU VỚI BIỂU ĐỒ =====
-        if x_time_type == 0:      # Minutes
+        if x_time_type in (0, "Minutes"):      # Minutes
             x = (mid_time - t0).total_seconds() / 60
-        elif x_time_type == 1:    # Hours
+        elif x_time_type in (1, "Hours"):    # Hours
             x = (mid_time - t0).total_seconds() / 3600
         else:                     # DateTime
             x = mid_time
@@ -265,9 +322,9 @@ def plot_temp_above_time_from_raw(
         dur_min = int(round(p["duration_min"]))
 
         # ===== PHẢI CÙNG HỆ TRỤC X =====
-        if x_time_type == 0:      # Minutes
+        if x_time_type in (0, "Minutes"):      # Minutes
             x = (mid_time - t0).total_seconds() / 60
-        elif x_time_type == 1:    # Hours
+        elif x_time_type in (1, "Hours"):    # Hours
             x = (mid_time - t0).total_seconds() / 3600
         else:                     # DateTime
             x = mid_time

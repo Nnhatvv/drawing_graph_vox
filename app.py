@@ -207,17 +207,14 @@ def ve_bieu_do(
         )
 ####### RUN PLOT ######
     
+    # Điền dữ liệu chỉ sau khi đã sắp xếp đúng thứ tự thời gian.
+    df = df.sort_values("datetime", kind="stable").copy()
     if is_ffill_value:
-        df= df.ffill() # lấp các ô trống
-        #gr.Info(f"Đã lấp ô trống {is_ffill_value}")
+        df = df.ffill()
 
-    # df = df.sort_values("datetime")
-    # df.set_index("datetime", inplace=True)
-    if off_time_mode >=2:
-      df = add_18line_column(df, value =above_temp_ref)
+    if off_time_mode >= 2:
+        df = add_18line_column(df, value=above_temp_ref)
 
-
-    df = df.sort_values("datetime").copy()
     df = df.set_index("datetime")
 
 
@@ -461,8 +458,8 @@ def ve_bieu_do(
               off_time_position=off_time_position,
               off_time_font_size=off_time_font_size
             )
-      except Exception as e:
-        raise gr.Error(f"Không tìm thấy bất kỳ cột Công suất nào")
+      except ValueError as e:
+        raise gr.Error(f"Không thể tính thời gian OFF: {e}")
     if off_time_mode >= 2:
           if "sensor1" in df.columns:
               temp_coll= "sensor1"
