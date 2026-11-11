@@ -106,11 +106,11 @@ def extract_off_periods(
     power_threshold=1,
     min_duration_min=10,
     power_cols=("Công Suất(P)", "Total Power(P)", "Daily consumption", "Công Suất(P_5_1)"),
-    state_cols=("sub_label"), # "Compressor"),
+    state_cols=("sub_label", "Compressor", "Trạng Thái Máy Nén(switch_3)", "s3 - SV(switch_3)"),
 ):
     """Xác định khoảng OFF bằng trạng thái máy nén, fallback công suất.
 
-    Ưu tiên cột trạng thái có dữ liệu 0/1: sub_label > Compressor.
+    Ưu tiên cột trạng thái có dữ liệu 0/1: sub_label > Compressor > VEEVOX switch_3.
     Ô trạng thái trống giữ nguyên trạng thái gần nhất, không giới hạn thời gian.
     OFF kết thúc tại timestamp ON tiếp theo. Nếu chưa có ON, khoảng OFF
     được tính đến timestamp cuối của dữ liệu (incomplete=True).
@@ -180,8 +180,9 @@ def extract_off_periods(
     power_col = next((col for col in power_cols if col in df.columns), None)
     if power_col is None:
         raise ValueError(
-            "Không tìm thấy trạng thái máy nén hợp lệ (sub_label/Compressor) "
-            "hoặc cột công suất hỗ trợ"
+            "Không tìm thấy cột trạng thái máy nén hợp lệ "
+            "(sub_label/Compressor/switch_3) hoặc cột công suất hỗ trợ. "
+            f"Các cột có trong file: {list(df.columns)[:30]}"
         )
 
     # Tương thích với phương pháp công suất hiện có.

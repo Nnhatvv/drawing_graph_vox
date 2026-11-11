@@ -459,7 +459,8 @@ def ve_bieu_do(
               off_time_font_size=off_time_font_size
             )
       except ValueError as e:
-        raise gr.Error(f"Không thể tính thời gian OFF: {e}")
+        # Không có cột OFF không được làm hỏng biểu đồ nhiệt độ/công suất.
+        gr.Warning(f"Bỏ qua tính thời gian OFF: {e}")
     if off_time_mode >= 2:
           if "sensor1" in df.columns:
               temp_coll= "sensor1"
@@ -961,6 +962,10 @@ def run_plot(config):
             except Exception as e:
               raise gr.Error(f"Lỗi đọc cột thời gian: {e}")
 
+
+    # Sắp xếp trước khi chia theo ngày; trạng thái OFF được xử lý
+    # trên bản sao trong generator.extract_off_periods().
+    df = df.sort_values("datetime", kind="stable").copy()
 
     #gr.Info(f"Đang Vẽ biểu đồ")
 
