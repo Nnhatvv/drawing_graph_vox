@@ -17,7 +17,7 @@ matplotlib.use("Agg")  # Safe for servers, Render and Gradio
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import font_manager
-from matplotlib.ticker import FuncFormatter, MaxNLocator
+from matplotlib.ticker import FuncFormatter, MultipleLocator
 from openpyxl import load_workbook
 from openpyxl.utils.cell import range_boundaries
 
@@ -113,12 +113,60 @@ def _fmt(value: float, language: str) -> str:
     return text.replace(",", ".") if language == "VI" else text
 
 
+def _localized_label(value: str, language: str, percent: int) -> str:
+    """'Default' / blank -> translated default; other text stays untouched."""
+    entered = str(value or "").strip()
+    if not entered or entered.casefold() == "default":
+        return (f"Mức tiết kiệm {percent}%" if language == "VI"
+                else f"{percent}% Savings")
+    return entered
+
+
+def _nice_step(raw_step: float) -> float:
+    """Smallest 1/2/2.5/5/10 x 10^n step not below raw_step."""
+    raw_step = max(float(raw_step), 1e-12)
+    base = 10 ** math.floor(math.log10(raw_step))
+    for factor in (1, 2, 2.5, 5, 10):
+        if factor * base >= raw_step * (1 - 1e-12):
+            return factor * base
+    return 10 * base
+
+
+def _axis_bounds(values: np.ndarray, show_values: bool, mode: str,
+                 target_intervals: int, manual_step: float):
+    """Return evenly spaced major ticks with rounded bounds containing zero."""
+    low = min(float(np.min(values)), 0.0)
+    high = max(float(np.max(values)), 0.0)
+    span = high - low
+    if span <= 0:
+        span = max(abs(high), abs(low), 1.0)
+    # Leave room for annotation above positive / below negative values.
+    pad = span * (0.12 if show_values else 0.05)
+    low -= pad
+    high += pad
+    if mode == "Manual":
+        step = float(manual_step)
+        if not math.isfinite(step) or step <= 0:
+            raise gr.Error("Bước chia trục Y phải là số dương.")
+    else:
+        step = _nice_step((high - low) / max(int(target_intervals), 1))
+    bottom = math.floor(low / step) * step
+    top = math.ceil(high / step) * step
+    # Safety cap prevents enormous tick arrays and unreadable plots.
+    num_intervals = round((top - bottom) / step)
+    if num_intervals > 30:
+        raise gr.Error("Bước chia Y quá nhỏ, biểu đồ sẽ có hơn 30 khoảng. Hãy tăng bước chia.")
+    if num_intervals < 1:
+        top = bottom + step
+    return bottom, top, step
+
+
 def create_cash_flow_chart(
     values_35,
     values_15,
     *,
-    label_35="Mức tiết kiệm 35%",
-    label_15="Mức tiết kiệm 15%",
+    label_35="Default",
+    label_15="Default",
     language="VI",
     x_title="Default",
     y_title="Default",
@@ -134,12 +182,17 @@ def create_cash_flow_chart(
     show_values=True,
     value_in_millions=True,
     transparent=True,
+    y_axis_mode="Auto",
+    y_target_intervals=8,
+    y_manual_step=50_000_000,
 ):
     """Return an exported PNG file path; never mutate global matplotlib rcParams."""
     a, b = np.asarray(values_35, dtype=float), np.asarray(values_15, dtype=float)
     if a.shape != (10,) or b.shape != (10,) or not (np.isfinite(a).all() and np.isfinite(b).all()):
         raise gr.Error("Mỗi phương án phải có đúng 10 giá trị số hợp lệ.")
     language = str(language).upper()
+    label_35 = _localized_label(label_35, language, 35)
+    label_15 = _localized_label(label_15, language, 15)
     x_title = ("Năm" if language == "VI" else "Year") if str(x_title or "").strip().lower() in ("", "default") else x_title.strip()
     y_title = ("Dòng tiền chiết khấu tích lũy (VNĐ)" if language == "VI" else "Cumulative discounted cash flow (VND)") if str(y_title or "").strip().lower() in ("", "default") else y_title.strip()
 
@@ -158,13 +211,13 @@ def create_cash_flow_chart(
             ax.spines["left"].set_alpha(0.35)
             ax.spines["bottom"].set_alpha(0.35)
 
-            all_values = np.concatenate((a, b, [0.0]))
-            low, high = float(np.min(all_values)), float(np.max(all_values))
-            span = max(high - low, 1.0)
-            # Reserve vertical space for data labels and keep zero in view.
-            pad = span * (0.14 if show_values else 0.06)
-            ax.set_ylim(low - pad, high + pad)
-            ax.yaxis.set_major_locator(MaxNLocator(nbins=8, steps=[1, 2, 2.5, 5, 10]))
+            all_values = np.concatenate((a, b))
+            y_bottom, y_top, y_step = _axis_bounds(
+                all_values, show_values, y_axis_mode,
+                y_target_intervals, y_manual_step,
+            )
+            ax.set_ylim(y_bottom, y_top)
+            ax.yaxis.set_major_locator(MultipleLocator(y_step))
             ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: _fmt(v, language)))
             ax.set_xticks(x)
             ax.set_xticklabels([f"{x_title} {year}" for year in range(1, 11)])
@@ -201,7 +254,8 @@ def create_cash_flow_chart(
 def run_graph_cost(file_value, sheet, range_35, range_15, label_35, label_15,
                    language, x_title, y_title, font_family, font_weight,
                    tick_size, legend_size, value_size, axis_title_size,
-                   width, height, dpi, show_values, value_in_millions, transparent):
+                   width, height, dpi, show_values, value_in_millions, transparent,
+                   y_axis_mode, y_target_intervals, y_manual_step):
     path = _file_path(file_value)
     try:
         wb = load_workbook(path, data_only=True, read_only=True)
@@ -232,6 +286,9 @@ def run_graph_cost(file_value, sheet, range_35, range_15, label_35, label_15,
             width=width, height=height, dpi=dpi,
             show_values=show_values, value_in_millions=value_in_millions,
             transparent=transparent,
+            y_axis_mode=y_axis_mode,
+            y_target_intervals=int(y_target_intervals),
+            y_manual_step=float(y_manual_step),
         )
         return result, result
     except gr.Error:
@@ -252,15 +309,34 @@ def build_graph_cost_tab():
     with gr.Row():
         with gr.Column():
             range_35 = gr.Textbox(label="Vùng dữ liệu phương án 1", value="G62:P62")
-            label_35 = gr.Textbox(label="Nhãn phương án 1", value="Mức tiết kiệm 35%")
+            label_35 = gr.Textbox(label="Nhãn phương án 1", value="Default")
         with gr.Column():
             range_15 = gr.Textbox(label="Vùng dữ liệu phương án 2", value="G86:P86")
-            label_15 = gr.Textbox(label="Nhãn phương án 2", value="Mức tiết kiệm 15%")
+            label_15 = gr.Textbox(label="Nhãn phương án 2", value="Default")
 
     with gr.Accordion("⚙️ Chart settings", open=False):
         with gr.Row():
             x_title = gr.Textbox(label="X axis title", value="Default")
             y_title = gr.Textbox(label="Y axis title", value="Default")
+        with gr.Row():
+            y_axis_mode = gr.Radio(
+                ["Auto", "Manual"], value="Auto", label="Y-axis scale mode"
+            )
+            y_target_intervals = gr.Slider(
+                minimum=4, maximum=12, step=1, value=8,
+                label="Số khoảng chia trục Y mục tiêu (Auto)",
+            )
+            y_manual_step = gr.Number(
+                label="Bước chia trục Y (VNĐ, Manual)",
+                value=50_000_000, minimum=0.000001, visible=False,
+            )
+        y_axis_mode.change(
+            fn=lambda mode: (
+                gr.update(visible=(mode == "Auto")),
+                gr.update(visible=(mode == "Manual")),
+            ),
+            inputs=y_axis_mode, outputs=[y_target_intervals, y_manual_step],
+        )
         with gr.Row():
             fonts = available_fonts()
             default_font = "Times New Roman" if "Times New Roman" in fonts else "DejaVu Sans"
@@ -286,7 +362,9 @@ def build_graph_cost_tab():
             "`G62:P62` (35%) và `G86:P86` (15%), tùy chỉnh nhãn rồi nhấn **Tạo biểu đồ**. "
             "Mỗi vùng phải có đúng 10 ô số tương ứng 10 năm. Nếu vùng chứa công thức, "
             "Excel phải được tính và lưu trước khi tải lên. "
-            "`Default` trên tiêu đề trục sẽ tự chọn VI/EN. "
+            "`Default` trên nhãn phương án và tiêu đề trục sẽ tự chọn VI/EN; "
+            "nội dung nhập thủ công được giữ nguyên khi đổi ngôn ngữ. "
+            "Trục Y mặc định Auto chia đều bằng các bước đẹp; Manual cho phép nhập bước VNĐ. "
             "Khi bật 'theo triệu VNĐ', chỉ nhãn trên cột được chia cho 1.000.000; trục Y vẫn dùng VNĐ."
         )
     run_btn = gr.Button("🚀 Tạo biểu đồ", variant="primary")
@@ -297,7 +375,8 @@ def build_graph_cost_tab():
         inputs=[excel_file, sheet, range_35, range_15, label_35, label_15,
                 language, x_title, y_title, font_family, font_weight,
                 tick_size, legend_size, value_size, axis_title_size,
-                width, height, dpi, show_values, value_in_millions, transparent],
+                width, height, dpi, show_values, value_in_millions, transparent,
+                y_axis_mode, y_target_intervals, y_manual_step],
         outputs=[preview, download],
     )
     return download
