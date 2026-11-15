@@ -386,3 +386,39 @@ def build_graph_cost_tab():
             dpi = gr.Number(label="DPI Setting", value=300, minimum=72, maximum=600, precision=0)
         with gr.Row():
             show_values = gr.Checkbox(label="Hiển thị giá trị trên cột", value=True)
+            value_in_millions = gr.Checkbox(label="Nhãn giá trị tính theo triệu VNĐ", value=True)
+            transparent = gr.Checkbox(label="PNG nền trong suốt", value=True)
+
+    with gr.Accordion("ℹ️ Hướng dẫn", open=False):
+        gr.Markdown(
+            "Tải file Excel, chọn sheet (mặc định sheet thứ 4 nếu có), kiểm tra hai vùng "
+            "`G62:P62` (35%) và `G86:P86` (15%), tùy chỉnh nhãn rồi nhấn **Tạo biểu đồ**. "
+            "Mỗi vùng phải có đúng 10 ô số tương ứng 10 năm. Nếu vùng chứa công thức, "
+            "Excel phải được tính và lưu trước khi tải lên. "
+            "`Default` trên nhãn phương án và tiêu đề trục sẽ tự chọn VI/EN; "
+            "nội dung nhập thủ công được giữ nguyên khi đổi ngôn ngữ. "
+            "Trục Y mặc định Auto chia đều bằng các bước đẹp; Manual cho phép nhập bước VNĐ. "
+            "Khoảng đệm trên/dưới tính theo phần của một bước Y, chỉ tự thêm vạch "
+            "khi khoảng trống hiện có chưa đủ (áp dụng khi hiển thị nhãn giá trị). "
+            "Khi bật 'theo triệu VNĐ', chỉ nhãn trên cột được chia cho 1.000.000; trục Y vẫn dùng VNĐ."
+        )
+    run_btn = gr.Button("🚀 Tạo biểu đồ", variant="primary")
+    preview = gr.Image(label="Xem trước biểu đồ", type="filepath", interactive=False)
+    download = gr.File(label="Tải biểu đồ PNG")
+    run_btn.click(
+        fn=run_graph_cost,
+        inputs=[excel_file, sheet, range_35, range_15, label_35, label_15,
+                language, x_title, y_title, font_family, font_weight,
+                tick_size, legend_size, value_size, axis_title_size,
+                width, height, dpi, show_values, value_in_millions, transparent,
+                y_axis_mode, y_target_intervals, y_manual_step,
+                y_top_margin_steps, y_bottom_margin_steps],
+        outputs=[preview, download],
+    )
+    return download
+
+
+if __name__ == "__main__":
+    with gr.Blocks(title="Graph Cost - Demo") as demo:
+        build_graph_cost_tab()
+    demo.launch()
