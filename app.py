@@ -35,6 +35,7 @@ from blynk_loader import merge_blynk_pins, merge_into_excel
 from utils_df import cut_df_by_hours,install_dependencies, get_secrets
 from tab_processed_data import build_stats_tab
 from tab_consumption_data import build_consumption_tab
+from tab_graph_cost import build_graph_cost_tab
 
 #install_dependencies()
 BLYNK_TOKEN_API = get_secrets()
@@ -207,14 +208,17 @@ def ve_bieu_do(
         )
 ####### RUN PLOT ######
     
-    # Điền dữ liệu chỉ sau khi đã sắp xếp đúng thứ tự thời gian.
-    df = df.sort_values("datetime", kind="stable").copy()
     if is_ffill_value:
-        df = df.ffill()
+        df= df.ffill() # lấp các ô trống
+        #gr.Info(f"Đã lấp ô trống {is_ffill_value}")
 
-    if off_time_mode >= 2:
-        df = add_18line_column(df, value=above_temp_ref)
+    # df = df.sort_values("datetime")
+    # df.set_index("datetime", inplace=True)
+    if off_time_mode >=2:
+      df = add_18line_column(df, value =above_temp_ref)
 
+
+    df = df.sort_values("datetime").copy()
     df = df.set_index("datetime")
 
 
@@ -458,9 +462,8 @@ def ve_bieu_do(
               off_time_position=off_time_position,
               off_time_font_size=off_time_font_size
             )
-      except ValueError as e:
-        # Không có cột OFF không được làm hỏng biểu đồ nhiệt độ/công suất.
-        gr.Warning(f"Bỏ qua tính thời gian OFF: {e}")
+      except Exception as e:
+        raise gr.Error(f"Không tìm thấy bất kỳ cột Công suất nào")
     if off_time_mode >= 2:
           if "sensor1" in df.columns:
               temp_coll= "sensor1"
@@ -962,10 +965,6 @@ def run_plot(config):
             except Exception as e:
               raise gr.Error(f"Lỗi đọc cột thời gian: {e}")
 
-
-    # Sắp xếp trước khi chia theo ngày; trạng thái OFF được xử lý
-    # trên bản sao trong generator.extract_off_periods().
-    df = df.sort_values("datetime", kind="stable").copy()
 
     #gr.Info(f"Đang Vẽ biểu đồ")
 
@@ -1664,5 +1663,10 @@ with gr.Blocks(title="Thermal Experiment Plotter"
           build_consumption_tab()
       except:
         print("No energy tab")
+      try:
+            with gr.Tab("📈 Graph cost"):
+              build_graph_cost_tab()
+      except:
+            print("No graph cost tab")
 
 demo.launch() 
