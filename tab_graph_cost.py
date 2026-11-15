@@ -133,32 +133,50 @@ def _nice_step(raw_step: float) -> float:
 
 
 def _axis_bounds(values: np.ndarray, show_values: bool, mode: str,
-                 target_intervals: int, manual_step: float):
-    """Return evenly spaced major ticks with rounded bounds containing zero."""
+                 target_intervals: int, manual_step: float,
+                 top_margin_steps: float = 0.35,
+                 bottom_margin_steps: float = 0.35):
+    """Nice, evenly spaced Y ticks; reserve only the requested fraction of a tick.
+
+    The actual limits always fall on tick boundaries.  If the existing rounded
+    limit already has enough space beyond the tallest/lowest bar, no extra
+    step is added.  Otherwise, extend by the minimum whole tick(s) required.
+    """
     low = min(float(np.min(values)), 0.0)
     high = max(float(np.max(values)), 0.0)
+    if not all(math.isfinite(x) and 0 <= x <= 5
+               for x in (top_margin_steps, bottom_margin_steps)):
+        raise gr.Error("Khoảng đệm trục Y phải nằm trong khoảng 0–5 bước chia.")
+
     span = high - low
     if span <= 0:
         span = max(abs(high), abs(low), 1.0)
-    # Leave room for annotation above positive / below negative values.
-    pad = span * (0.12 if show_values else 0.05)
-    low -= pad
-    high += pad
     if mode == "Manual":
         step = float(manual_step)
         if not math.isfinite(step) or step <= 0:
             raise gr.Error("Bước chia trục Y phải là số dương.")
     else:
-        step = _nice_step((high - low) / max(int(target_intervals), 1))
-    bottom = math.floor(low / step) * step
-    top = math.ceil(high / step) * step
-    # Safety cap prevents enormous tick arrays and unreadable plots.
-    num_intervals = round((top - bottom) / step)
+        # No percentage padding: choose the tick step from actual data only.
+        step = _nice_step(span / max(int(target_intervals), 1))
+
+    bottom_tick = math.floor(low / step)
+    top_tick = math.ceil(high / step)
+    # Reserve room for labels when enabled; do not pad by a fixed data percent.
+    top_room = top_margin_steps if show_values else 0.0
+    bottom_room = bottom_margin_steps if show_values else 0.0
+    # Use a tiny tolerance to avoid extending because of floating-point noise.
+    tol = 1e-9
+    if top_tick - high / step + tol < top_room:
+        top_tick += math.ceil(top_room - (top_tick - high / step) - tol)
+    if low / step - bottom_tick + tol < bottom_room:
+        bottom_tick -= math.ceil(bottom_room - (low / step - bottom_tick) - tol)
+
+    if top_tick <= bottom_tick:
+        top_tick = bottom_tick + 1
+    num_intervals = top_tick - bottom_tick
     if num_intervals > 30:
         raise gr.Error("Bước chia Y quá nhỏ, biểu đồ sẽ có hơn 30 khoảng. Hãy tăng bước chia.")
-    if num_intervals < 1:
-        top = bottom + step
-    return bottom, top, step
+    return bottom_tick * step, top_tick * step, step
 
 
 def create_cash_flow_chart(
@@ -185,6 +203,8 @@ def create_cash_flow_chart(
     y_axis_mode="Auto",
     y_target_intervals=8,
     y_manual_step=50_000_000,
+    y_top_margin_steps=0.35,
+    y_bottom_margin_steps=0.35,
 ):
     """Return an exported PNG file path; never mutate global matplotlib rcParams."""
     a, b = np.asarray(values_35, dtype=float), np.asarray(values_15, dtype=float)
@@ -215,6 +235,7 @@ def create_cash_flow_chart(
             y_bottom, y_top, y_step = _axis_bounds(
                 all_values, show_values, y_axis_mode,
                 y_target_intervals, y_manual_step,
+                y_top_margin_steps, y_bottom_margin_steps,
             )
             ax.set_ylim(y_bottom, y_top)
             ax.yaxis.set_major_locator(MultipleLocator(y_step))
@@ -255,7 +276,8 @@ def run_graph_cost(file_value, sheet, range_35, range_15, label_35, label_15,
                    language, x_title, y_title, font_family, font_weight,
                    tick_size, legend_size, value_size, axis_title_size,
                    width, height, dpi, show_values, value_in_millions, transparent,
-                   y_axis_mode, y_target_intervals, y_manual_step):
+                   y_axis_mode, y_target_intervals, y_manual_step,
+                   y_top_margin_steps, y_bottom_margin_steps):
     path = _file_path(file_value)
     try:
         wb = load_workbook(path, data_only=True, read_only=True)
@@ -289,6 +311,8 @@ def run_graph_cost(file_value, sheet, range_35, range_15, label_35, label_15,
             y_axis_mode=y_axis_mode,
             y_target_intervals=int(y_target_intervals),
             y_manual_step=float(y_manual_step),
+            y_top_margin_steps=float(y_top_margin_steps),
+            y_bottom_margin_steps=float(y_bottom_margin_steps),
         )
         return result, result
     except gr.Error:
@@ -338,6 +362,15 @@ def build_graph_cost_tab():
             inputs=y_axis_mode, outputs=[y_target_intervals, y_manual_step],
         )
         with gr.Row():
+            y_top_margin_steps = gr.Slider(
+                minimum=0, maximum=3, step=0.05, value=0.35,
+                label="Khoảng đệm trên (theo bước Y, khi hiện nhãn)",
+            )
+            y_bottom_margin_steps = gr.Slider(
+                minimum=0, maximum=3, step=0.05, value=0.35,
+                label="Khoảng đệm dưới (theo bước Y, khi hiện nhãn)",
+            )
+        with gr.Row():
             fonts = available_fonts()
             default_font = "Times New Roman" if "Times New Roman" in fonts else "DejaVu Sans"
             font_family = gr.Dropdown(fonts, value=default_font, label="Font Style")
@@ -353,36 +386,3 @@ def build_graph_cost_tab():
             dpi = gr.Number(label="DPI Setting", value=300, minimum=72, maximum=600, precision=0)
         with gr.Row():
             show_values = gr.Checkbox(label="Hiển thị giá trị trên cột", value=True)
-            value_in_millions = gr.Checkbox(label="Nhãn giá trị tính theo triệu VNĐ", value=True)
-            transparent = gr.Checkbox(label="PNG nền trong suốt", value=True)
-
-    with gr.Accordion("ℹ️ Hướng dẫn", open=False):
-        gr.Markdown(
-            "Tải file Excel, chọn sheet (mặc định sheet thứ 4 nếu có), kiểm tra hai vùng "
-            "`G62:P62` (35%) và `G86:P86` (15%), tùy chỉnh nhãn rồi nhấn **Tạo biểu đồ**. "
-            "Mỗi vùng phải có đúng 10 ô số tương ứng 10 năm. Nếu vùng chứa công thức, "
-            "Excel phải được tính và lưu trước khi tải lên. "
-            "`Default` trên nhãn phương án và tiêu đề trục sẽ tự chọn VI/EN; "
-            "nội dung nhập thủ công được giữ nguyên khi đổi ngôn ngữ. "
-            "Trục Y mặc định Auto chia đều bằng các bước đẹp; Manual cho phép nhập bước VNĐ. "
-            "Khi bật 'theo triệu VNĐ', chỉ nhãn trên cột được chia cho 1.000.000; trục Y vẫn dùng VNĐ."
-        )
-    run_btn = gr.Button("🚀 Tạo biểu đồ", variant="primary")
-    preview = gr.Image(label="Xem trước biểu đồ", type="filepath", interactive=False)
-    download = gr.File(label="Tải biểu đồ PNG")
-    run_btn.click(
-        fn=run_graph_cost,
-        inputs=[excel_file, sheet, range_35, range_15, label_35, label_15,
-                language, x_title, y_title, font_family, font_weight,
-                tick_size, legend_size, value_size, axis_title_size,
-                width, height, dpi, show_values, value_in_millions, transparent,
-                y_axis_mode, y_target_intervals, y_manual_step],
-        outputs=[preview, download],
-    )
-    return download
-
-
-if __name__ == "__main__":
-    with gr.Blocks(title="Graph Cost - Demo") as demo:
-        build_graph_cost_tab()
-    demo.launch()
