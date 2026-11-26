@@ -1008,6 +1008,19 @@ def run_plot(config):
       markers_list=[None]
 
     # ==========================================================
+    # ÁP DỤNG CẤU HÌNH MẶC ĐỊNH CHO CHẾ ĐỘ SPEC
+    # ==========================================================
+    if plot_mode == "SPEC":
+        title_graph_size = 20
+        labels_graph_size = 16
+        legend_graph_size = 16
+        labelpad_x_title = 16
+        labelpad_y_title = 16
+        language = "EN"
+        fontweight = "bold"
+        charging_title = ""
+        
+    # ==========================================================
     # 3️⃣ FONT / STYLE CONFIG
     # ==========================================================
 
@@ -1054,19 +1067,6 @@ def run_plot(config):
         mean_time=10
         # Xóa key xActive Import Power (hoặc Active Import Power nếu có) khỏi labels2
         labels2.pop("Active Import Power", None)
-
-    # ==========================================================
-    # ÁP DỤNG CẤU HÌNH MẶC ĐỊNH CHO CHẾ ĐỘ SPEC
-    # ==========================================================
-    if plot_mode == "SPEC":
-        title_graph_size = 20
-        labels_graph_size = 16
-        legend_graph_size = 16
-        labelpad_x_title = 16
-        labelpad_y_title = 16
-        language = "EN"
-        fontweight = "bold"
-        charging_title = ""
 
     plot_config = build_plot_config(
         labels,
