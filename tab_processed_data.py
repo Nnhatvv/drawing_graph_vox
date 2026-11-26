@@ -886,6 +886,81 @@ def highlight_time_gaps(files, output="checked.xlsx", interval=10,time_data_type
     print("File đã kiểm tra:", output)
 
     return df
+
+def merge_logger_files_spec_join(files, output="spec_join_data.xlsx"):
+    """
+    Nối nhiều file logger theo thứ tự tải lên (SPEC Join).
+
+    Nguyên tắc:
+    - Giữ nguyên thứ tự file người dùng đã chọn (không sort theo thời gian gốc
+      để tránh sai thứ tự nếu logger bị reset đồng hồ).
+    - File đầu tiên là file chuẩn (giữ nguyên mốc thời gian và danh sách cột).
+    - Các file sau: xóa thời gian cũ và tịnh tiến để bắt đầu nối tiếp ngay sau
+      thời điểm kết thúc của file trước đó (cộng thêm 1 chu kỳ lấy mẫu, mặc định 1 phút),
+      đồng thời giữ nguyên khoảng cách thời gian tương đối giữa các dòng bên trong file.
+    """
+    if not files or len(files) < 1:
+        raise ValueError("Chưa chọn file dữ liệu")
+
+    file_paths = [f.name for f in files]
+
+    dfs = []
+    base_columns = None
+    base_time_col = None
+    last_time = None
+    default_step = pd.Timedelta(minutes=1)
+
+    for i, file_path in enumerate(file_paths):
+        df = load_logger_file(file_path, mode=2)
+        time_col = detect_time_column(df)
+
+        # Chuẩn hóa thời gian và sắp xếp nội bộ file
+        df[time_col] = pd.to_datetime(df[time_col], errors="coerce")
+        df = df.dropna(subset=[time_col]).sort_values(time_col).reset_index(drop=True)
+
+        if df.empty:
+            continue
+
+        if i == 0:
+            base_columns = df.columns.tolist()
+            base_time_col = time_col
+            df_new = df.copy()
+        else:
+            # Đồng bộ tên cột thời gian về giống file 1
+            if time_col != base_time_col:
+                df = df.rename(columns={time_col: base_time_col})
+
+            # Chỉ giữ các cột có trong file 1 và bù NaN nếu thiếu
+            available_columns = [col for col in base_columns if col in df.columns]
+            df = df[available_columns].copy()
+            for col in base_columns:
+                if col not in df.columns:
+                    df[col] = np.nan
+            df = df[base_columns]
+
+            # Tính bước nhảy thời gian (ưu tiên chu kỳ lấy mẫu thực tế, fallback 1 phút)
+            diffs = df[base_time_col].diff().dropna()
+            diffs = diffs[diffs > pd.Timedelta(0)]
+            step = diffs.median() if not diffs.empty else default_step
+
+            # Tịnh tiến thời gian file sau nối tiếp vào cuối file trước
+            delta_from_start = df[base_time_col] - df[base_time_col].iloc[0]
+            new_start_time = last_time + step
+            df[base_time_col] = new_start_time + delta_from_start
+
+            df_new = df.copy()
+
+        last_time = df_new[base_time_col].iloc[-1]
+        dfs.append(df_new)
+
+    if not dfs:
+        raise ValueError("Không có dữ liệu hợp lệ để nối")
+
+    merged = pd.concat(dfs, ignore_index=True)
+    merged = merged[base_columns]
+    merged.to_excel(output, index=False)
+
+    return merged
 ############## RUN ###############
 def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,time_char2,time_dischar1,time_dischar2
                      ,is_fill_checked,time_diff,time_data_type,merge_second_time,cut_start_time,cut_end_time):
@@ -945,6 +1020,20 @@ def run_process_data(excel_file_p, process_type, low_temp, high_temp,time_char1,
             except Exception as e:
                 raise gr.Error("join e: ",e)
             return excel_path,result_text
+        elif process_type == "SPEC Join":
+            excel_path = os.path.join(temp_dir, "spec_join_data.xlsx")
+            try:
+                df_spec_joined = merge_logger_files_spec_join(excel_file_p, excel_path)
+                time_col = detect_time_column(df_spec_joined)
+                result_text = (
+                    "### SPEC Join Result\n"
+                    f"- Số file đã nối: **{len(excel_file_p)}**<br>"
+                    f"- Tổng số dòng: **{len(df_spec_joined)}**<br>"
+                    f"- Thời gian mới: **{df_spec_joined[time_col].min()}** → **{df_spec_joined[time_col].max()}**"
+                )
+            except Exception as e:
+                raise gr.Error(f"SPEC Join error: {e}")
+            return excel_path, result_text
         elif process_type == "Delete 0":
             excel_path = os.path.join(temp_dir,"deleting_zero_data.xlsx")
             try:
@@ -1090,7 +1179,7 @@ def build_stats_tab():
     
 
     process_type = gr.Radio(
-            ["Time over", "Door", "Merge Data", "Join Data", "Cut Data", "Split By Mode", "Phase Transition Time", "Check Time", "Delete 0"],
+            ["Time over", "Door", "Merge Data", "Join Data", "Cut Data", "Split By Mode", "Phase Transition Time", "Check Time", "Delete 0", "SPEC Join"],
             value="Phase Transition Time",
             label="Chế độ xử lý dữ liệu"
         )
