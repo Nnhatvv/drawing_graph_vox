@@ -1055,6 +1055,19 @@ def run_plot(config):
         # Xóa key xActive Import Power (hoặc Active Import Power nếu có) khỏi labels2
         labels2.pop("Active Import Power", None)
 
+    # ==========================================================
+    # ÁP DỤNG CẤU HÌNH MẶC ĐỊNH CHO CHẾ ĐỘ SPEC
+    # ==========================================================
+    if plot_mode == "SPEC":
+        title_graph_size = 20
+        labels_graph_size = 16
+        legend_graph_size = 16
+        labelpad_x_title = 16
+        labelpad_y_title = 16
+        language = "EN"
+        fontweight = "bold"
+        charging_title = ""
+
     plot_config = build_plot_config(
         labels,
         labels2,
@@ -1123,7 +1136,7 @@ def run_plot(config):
     # VẼ CẢ FILE
     # ==========================================================
 
-    if plot_mode in ["Vẽ cả file", "Vẽ cả hai"]:
+    if plot_mode in ["Vẽ cả file", "Vẽ cả hai", "SPEC"]:
 
         if row_start_discharging == 0:
             g_title = charging_title
@@ -1389,7 +1402,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
 
         with gr.Row():
           plot_mode = gr.Radio(
-            ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai","Vẽ theo số giờ đầu","AI"],
+            ["Vẽ cả file", "Vẽ Theo ngày (Each day)", "Vẽ cả hai","Vẽ theo số giờ đầu","AI","SPEC"],
             value="Vẽ cả file",
             label="Chế độ vẽ biểu đồ"
         )
