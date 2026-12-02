@@ -5,6 +5,7 @@ import matplotlib.dates as mdates
 from matplotlib.ticker import MaxNLocator
 from matplotlib import font_manager
 import matplotlib as mpl
+from matplotlib.ticker import MultipleLocator
 
 import math, os, datetime, tempfile
 import re
@@ -112,6 +113,297 @@ labels_input_setting = json.dumps(
     ensure_ascii=False
 )
 ### Load setting
+def parse_sta_txt_to_df(filepath: str):
+    """Đọc file Raw Data (.txt) của máy STA/DSC trả về DataFrame, tên mẫu và khối lượng (mg)."""
+    with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+        lines = f.readlines()
+
+    sample_name = os.path.splitext(os.path.basename(filepath))[0]
+    sample_mass = 1.0
+    current_seg = 0
+    rows = []
+    data_pattern = re.compile(
+        r"^\s*(\d+)\s+([-+]?\d*\.?\d+)\s+([-+]?\d*\.?\d+)\s+([-+]?\d*\.?\d+)\s*$"
+    )
+
+    for line in lines:
+        m_sn = re.search(r"//Sample Name\s*:\s*(.+)", line)
+        if m_sn:
+            sample_name = m_sn.group(1).strip()
+        m_sm = re.search(r"//Sample Mass\s*:\s*([\d.]+)", line)
+        if m_sm:
+            sample_mass = float(m_sm.group(1))
+        m_seg = re.search(r"//Segment\s+(\d+)\s*:", line)
+        if m_seg:
+            current_seg = int(m_seg.group(1))
+            continue
+        m_d = data_pattern.match(line)
+        if m_d:
+            rows.append((current_seg, float(m_d.group(2)), float(m_d.group(3)), float(m_d.group(4))))
+
+    df = pd.DataFrame(rows, columns=["Segment", "Time_min", "Temperature", "DSC_mW"])
+    return df, sample_name, sample_mass
+
+
+def analyze_dsc_peak(seg_df: pd.DataFrame, t_range: tuple, mode: str = "exo", mass_mg: float = 1.0):
+    """Tính Integration (mJ), Enthalpy (J/g), Peak Value, Origin Point và End Point."""
+    t_min, t_max = min(t_range), max(t_range)
+    sub = seg_df[(seg_df["Temperature"] >= t_min) & (seg_df["Temperature"] <= t_max)].copy().reset_index(drop=True)
+    if len(sub) < 5:
+        return None
+
+    t_sec = sub["Time_min"].values * 60.0
+    temp = sub["Temperature"].values
+    dsc = sub["DSC_mW"].values
+
+    baseline = dsc[0] + (dsc[-1] - dsc[0]) * (t_sec - t_sec[0]) / (t_sec[-1] - t_sec[0])
+    diff = dsc - baseline
+
+    peak_idx = int(np.argmax(diff)) if mode == "exo" else int(np.argmin(diff))
+    integration_mj = float(np.trapezoid(np.abs(diff), t_sec)) if hasattr(np, "trapezoid") else float(np.trapz(np.abs(diff), t_sec))
+    enthalpy_jg = integration_mj / mass_mg if mass_mg > 0 else 0.0
+
+    def find_tangent_intersect(t_arr, y_arr, b_arr):
+        if len(y_arr) < 5:
+            return float(t_arr[0]), float(b_arr[0]), float(t_arr[0]), float(y_arr[0])
+        grad = np.gradient(y_arr, np.arange(len(y_arr)))
+        idx = int(np.argmax(np.abs(grad)))
+        i1, i2 = max(0, idx - 3), min(len(y_arr) - 1, idx + 3)
+        dt, dy = t_arr[i2] - t_arr[i1], y_arr[i2] - y_arr[i1]
+        if abs(dt) > 1e-6 and abs(dy) > 1e-6:
+            slope = dy / dt
+            y_base_ref = b_arr[idx]
+            t_intersect = t_arr[idx] + (y_base_ref - y_arr[idx]) / slope
+            return float(t_intersect), float(y_base_ref), float(t_arr[idx]), float(y_arr[idx])
+        return float(t_arr[0]), float(b_arr[0]), float(t_arr[0]), float(y_arr[0])
+
+    onset_temp, onset_y, tan1_t, tan1_y = find_tangent_intersect(temp[:peak_idx + 1], dsc[:peak_idx + 1], baseline[:peak_idx + 1])
+    endset_temp, endset_y, tan2_t, tan2_y = find_tangent_intersect(temp[peak_idx:], dsc[peak_idx:], baseline[peak_idx:])
+
+    return {
+        "sub": sub,
+        "baseline": baseline,
+        "peak_temp": float(temp[peak_idx]),
+        "peak_dsc": float(dsc[peak_idx]),
+        "onset_temp": onset_temp,
+        "onset_y": onset_y,
+        "tan1": (tan1_t, tan1_y),
+        "endset_temp": endset_temp,
+        "endset_y": endset_y,
+        "tan2": (tan2_t, tan2_y),
+        "integration_mj": integration_mj,
+        "enthalpy_jg": enthalpy_jg,
+    }
+def normalize_dsc_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Tự động chuẩn hóa tên cột Temperature, DSC_mW, Time_min từ file Excel/CSV/TXT."""
+    df = df.copy()
+    col_map = {}
+    for c in df.columns:
+        cl = str(c).strip().lower()
+        if cl in ("temperature", "temp", "temp/°c", "temp_c", "nhiệt độ") or cl.startswith("temp"):
+            if "Temperature" not in col_map.values():
+                col_map[c] = "Temperature"
+        elif cl in ("dsc_mw", "dsc", "dsc/mw", "dsc (mw)") or cl.startswith("dsc"):
+            if "DSC_mW" not in col_map.values():
+                col_map[c] = "DSC_mW"
+        elif cl in ("time_min", "time/min", "time", "phút"):
+            if "Time_min" not in col_map.values():
+                col_map[c] = "Time_min"
+
+    df = df.rename(columns=col_map)
+
+    if "Temperature" not in df.columns or "DSC_mW" not in df.columns:
+        raise gr.Error(
+            f"File thiếu cột Nhiệt độ hoặc DSC. Các cột hiện có trong file: {list(df.columns)}"
+        )
+
+    # Nếu chưa có Time_min nhưng có cột datetime, tự tính Time_min từ datetime
+    if "Time_min" not in df.columns:
+        if "datetime" in df.columns:
+            dt_series = pd.to_datetime(df["datetime"], format="mixed", errors="coerce")
+            df["Time_min"] = (dt_series - dt_series.iloc[0]).dt.total_seconds() / 60.0
+        else:
+            df["Time_min"] = np.arange(len(df)) * (0.3 / 60.0)
+
+    df["Temperature"] = pd.to_numeric(df["Temperature"], errors="coerce")
+    df["DSC_mW"] = pd.to_numeric(df["DSC_mW"], errors="coerce")
+    df["Time_min"] = pd.to_numeric(df["Time_min"], errors="coerce")
+    return df.dropna(subset=["Temperature", "DSC_mW"]).reset_index(drop=True)
+
+def draw_dsc_chart(df: pd.DataFrame, graph_title: str, config: dict):
+    """Vẽ biểu đồ DSC (mW) theo Nhiệt độ (°C), trục Y màu đen."""
+    df = normalize_dsc_columns(df)
+    cfg = SimpleNamespace(**config)
+    font_ps = SimpleNamespace(**cfg.font_param)
+    dsc_ps = SimpleNamespace(**cfg.dsc_param)
+
+    mpl.rcParams["font.family"] = font_ps.fontstyle
+    fig, ax = plt.subplots(figsize=(15, 7.8))
+    fig.patch.set_facecolor("white")
+    ax.set_facecolor("white")
+
+    sample_name = dsc_ps.sample_name or cfg.file_stub
+    mass_mg = float(dsc_ps.sample_mass_mg) if dsc_ps.sample_mass_mg > 0 else 1.0
+    lw = font_ps.plot_width
+    fw = font_ps.fontweight
+
+    # 1. Vẽ đường cong DSC
+    if "Segment" in df.columns:
+        seg_styles = [
+            (0, "#0022ff", f"{sample_name}[1]-DSC"),
+            (1, "#111111", f"{sample_name}[2]-DSC"),
+            (2, "#ff3b00", dsc_ps.label_phase or f"{sample_name}[3]-DSC"),
+        ]
+        for seg_id, color, lbl in seg_styles:
+            sub_seg = df[df["Segment"] == seg_id]
+            if not sub_seg.empty:
+                ax.plot(sub_seg["Temperature"], sub_seg["DSC_mW"], color=color, linewidth=lw, label=lbl)
+        seg_endo = df[df["Segment"] == 2] if not df[df["Segment"] == 2].empty else df
+    else:
+        ax.plot(df["Temperature"], df["DSC_mW"], color="#ff3b00", linewidth=lw, label=f"{sample_name}-DSC")
+        seg_endo = df
+
+    info_fontsize = max(12, font_ps.legend_size - 2)
+
+    # 2. Chỉ tính và vẽ vùng tích phân đỉnh Thu nhiệt (Endothermic - màu cam đỏ)
+    if dsc_ps.enable_endo and not seg_endo.empty:
+        p2 = analyze_dsc_peak(seg_endo, (dsc_ps.endo_t_min, dsc_ps.endo_t_max), mode="endo", mass_mg=mass_mg)
+        if p2:
+            sub2, base2 = p2["sub"], p2["baseline"]
+            ax.plot(sub2["Temperature"], base2, color="#ff3b00", linestyle="--", linewidth=1.0)
+            ax.fill_between(sub2["Temperature"], base2, sub2["DSC_mW"], color="#f0f0f0", alpha=0.55)
+            for idx in range(0, len(sub2), max(1, len(sub2) // 18)):
+                ax.plot([sub2["Temperature"].iloc[idx]] * 2, [base2[idx], sub2["DSC_mW"].iloc[idx]],
+                        color="#999999", linestyle="--", linewidth=0.6, alpha=0.7)
+            for end_i in [0, -1]:
+                ax.plot([sub2["Temperature"].iloc[end_i]] * 2, [base2[end_i] - 0.7, base2[end_i] + 0.7],
+                        color="#1a45ff", linewidth=1.1)
+            ax.plot(p2["peak_temp"], p2["peak_dsc"], marker="x", markersize=7, color="#ff3b00", markeredgewidth=1.5)
+            ax.plot([p2["onset_temp"], p2["tan1"][0]], [p2["onset_y"], p2["tan1"][1]], color="#ff3b00", linestyle="--", linewidth=0.9)
+            ax.plot([p2["endset_temp"], p2["tan2"][0]], [p2["endset_y"], p2["tan2"][1]], color="#ff3b00", linestyle="--", linewidth=0.9)
+
+            # info2 = (
+            #     f"All Info Of Peak:\n"
+            #     f"Integration:{p2['integration_mj']:.3f}mJ\n"
+            #     f"Enthalpy:{p2['enthalpy_jg']:.3f}J/g\n"
+            #     f"Peak Value:{p2['peak_temp']:.3f}°C\n"
+            #     f"Origin Point:{p2['onset_temp']:.3f}°C\n"
+            #     f"End Point:{p2['endset_temp']:.3f}°C"
+            # )
+            info2 = (
+                    f"All Info Of Peak:\n"
+                    f"Integration:{dsc_ps.integration_dsc:.3f}mJ\n"
+                    f"Enthalpy:{dsc_ps.enthalpy_dsc:.3f}J/g\n"
+                    f"Peak Value:{dsc_ps.peak_value_dsc:.3f}°C\n"
+                    f"Origin Point:{dsc_ps.origin_point_dsc:.3f}°C\n"
+                    f"End Point:{dsc_ps.end_point_dsc:.3f}°C"
+                        )
+            # ax.text(p2["peak_temp"] + 11.5, p2["peak_dsc"] + 9.5, info2, fontsize=info_fontsize, fontweight=fw,
+            #         color="#ff3b00", va="top", ha="left", linespacing=1.4)
+
+            # Vị trí đỉnh Peak
+            peak_x = p2["peak_temp"]
+            peak_y = p2["peak_dsc"]
+
+            # Vị trí textbox
+            text_x = peak_x + 11.5
+            text_y = peak_y + 9.5
+
+            # Vẽ textbox và đường nối từ Peak
+            ax.annotate(
+                info2,
+
+                # Điểm bắt đầu đường nối: đỉnh Peak
+                xy=(peak_x, peak_y),
+
+                # Vị trí textbox
+                xytext=(text_x, text_y),
+
+                # Cả Peak và textbox đều dùng tọa độ dữ liệu
+                textcoords="data",
+
+                # Kiểu hiển thị textbox
+                fontsize=info_fontsize,
+                fontweight=fw,
+                color="#ff3b00",
+                va="top",
+                ha="left",
+                linespacing=1.4,
+
+                # Đường nối nét đứt
+                arrowprops=dict(
+                    arrowstyle="-",
+                    linestyle="--",
+                    color="#ff3b00",
+                    linewidth=0.8,
+                    shrinkA=8,
+                    shrinkB=4
+                ),
+
+                # Nền trắng để đường nối không xuyên qua chữ
+                bbox=dict(
+                    facecolor="white",
+                    edgecolor="none",
+                    alpha=0.85,
+                    pad=2
+                )
+            )
+
+
+    # 3. Nhãn trục & định dạng chuẩn SPEC (trục X và trục Y đều màu đen)
+    x_lbl = ("Temperature (°C)" if cfg.language == "EN" else "Nhiệt độ (°C)") if cfg.x_axis_title == "Default" else cfg.x_axis_title
+    y_lbl = "DSC (mW)" if cfg.y_axis_title in ("", "Default") else cfg.y_axis_title
+    ax.set_xlabel(x_lbl, fontsize=font_ps.label_size, fontweight=fw, labelpad=font_ps.labelpad_x_title, color="#111111")
+    ax.set_ylabel(y_lbl, fontsize=font_ps.label_size, fontweight=fw, labelpad=font_ps.labelpad_y_title, color="#111111")
+
+    if graph_title and graph_title.strip():
+        ax.set_title(graph_title, fontsize=font_ps.title_size, fontweight=fw)
+
+    if cfg.offset_min != -999 and cfg.offset_max != -999:
+        ax.set_xlim(cfg.offset_min, cfg.offset_max)
+
+    # Mũi tên Exothermic góc trên bên trái
+    x_left, x_right = ax.get_xlim()
+    y_bot, y_top = ax.get_ylim()
+    y_span = y_top - y_bot
+    x_span = x_right - x_left
+    ax.annotate("", xy=(x_left + 0.025 * x_span, y_top - 0.03 * y_span),
+                xytext=(x_left + 0.025 * x_span, y_top - 0.11 * y_span),
+                arrowprops=dict(arrowstyle="-|>", color="#1b7a2b", lw=1.3, mutation_scale=12))
+    ax.text(x_left + 0.035 * x_span, y_top - 0.045 * y_span, "Exothermic",
+            fontsize=max(10, font_ps.label_size - 4), fontweight=fw, color="#111111")
+
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.spines["left"].set_color("#111111")
+    ax.spines["left"].set_linewidth(1.2)
+    ax.spines["bottom"].set_color("#111111")
+    ax.spines["bottom"].set_linewidth(1.2)
+
+    major_step = cfg.scale_temp if cfg.scale_temp >= 1 else 10
+    ax.xaxis.set_major_locator(MultipleLocator(major_step))
+    ax.xaxis.set_minor_locator(MultipleLocator(max(1, major_step / 5)))
+    ax.tick_params(axis="y", colors="#111111", labelsize=font_ps.label_size)
+    ax.tick_params(axis="x", colors="#111111", labelsize=font_ps.label_size)
+
+    ax.set_axisbelow(True)
+    ax.yaxis.grid(True, which="major", linestyle="--", linewidth=0.8, color="#cbd5e1", alpha=0.75)
+
+    for lbl in ax.get_xticklabels() + ax.get_yticklabels():
+        lbl.set_fontweight(fw)
+
+    ax.legend(loc="upper right", frameon=True, fancybox=False, edgecolor="#cccccc",
+              prop={"weight": fw, "size": font_ps.legend_size})
+
+    if font_ps.show_executor:
+        draw_ex(ax, cfg.file_stub, font_ps.executor_name)
+
+    clean_title = (graph_title or f"{sample_name}_DSC").replace("\n", " - ").replace("\r", "")
+    safe_name = re.sub(r'[\\/*?:"<>|]', "-", clean_title).strip() or "DSC_Chart"
+    img_path = f"{safe_name}.png"
+    plt.savefig(img_path, dpi=getattr(font_ps, "dpi_setting", 300), bbox_inches="tight")
+    plt.close()
+    return img_path
 
 def ve_bieu_do(
     df,
@@ -204,6 +496,13 @@ def ve_bieu_do(
             graph_title=graph_title,
             mode_label=mode_label,
             off_time_mode=off_time_mode,
+            config=config
+        )
+    
+    if comparing_sensor == "DSC":
+        return draw_dsc_chart(
+            df=df,
+            graph_title=graph_title,
             config=config
         )
 ####### RUN PLOT ######
@@ -311,7 +610,22 @@ def ve_bieu_do(
 
     y_axis_title_display = ("Temperature (°C)" if language == "EN" else "Nhiệt độ (°C)") if not str(y_axis_title or "").strip() or str(y_axis_title).strip() == "Default" else y_axis_title
     ax1.set_ylabel(y_axis_title_display, fontweight=fontweight_def, fontsize=front_size_label,labelpad=labelpad_y_title)
-    ax1.grid(axis="y")
+    
+    
+    if cfg.plot_mode == "SPEC":
+        # Grid giống biểu đồ DSC
+        ax1.set_axisbelow(True)
+        ax1.yaxis.grid(
+            True,
+            which="major",
+            linestyle="--",
+            linewidth=0.8,
+            color="#cbd5e1",
+            alpha=0.75
+        )
+    else:
+        # Giữ nguyên kiểu grid cũ cho các chế độ khác
+        ax1.grid(axis="y")
 
     if plot_sensors:
       data = df_resampled[plot_sensors]
@@ -606,7 +920,8 @@ def build_plot_config(
     is_ffill_value,
     iot_param,
     font_param,
-    language
+    language,
+    plot_mode
 ):
 
     return dict(
@@ -645,6 +960,8 @@ def build_plot_config(
 
         font_param=font_param,
         language=language,
+        
+        plot_mode=plot_mode,
     )
 
 # ===================== MAIN HANDLER =====================
@@ -744,6 +1061,12 @@ def run_plot(config):
     grouper = None
     excel_out_path = None
     blynk_zip_file = None
+
+    temp_excel_path = os.path.join(tempfile.gettempdir(), "file_da_xu_ly_xong.xlsx")
+    temp_cutting_path = os.path.join(tempfile.gettempdir(), "cutting_file.xlsx")
+
+    dsc_meta = {"sample_name": "", "sample_mass": 1.0}
+
     # Kiểm tra nếu có file xlsx thì không xử lý
     check_xlsx = 0
     for f in excel_file:
@@ -836,9 +1159,26 @@ def run_plot(config):
           excel_file_single = excel_file[0]
       else:
           excel_file_single = excel_file
-      try:
-          df = pd.read_excel(excel_file_single.name)
-      except ValueError as e:
+
+      dsc_meta = {"sample_name": "", "sample_mass": 1.0}
+      if process_mode_value == "DSC" and excel_file_single.name.lower().endswith(".txt"):
+          df, s_name, s_mass = parse_sta_txt_to_df(excel_file_single.name)
+          dsc_meta = {"sample_name": s_name, "sample_mass": s_mass}
+          df.to_excel(temp_excel_path, index=False)
+      else:
+        try:
+              df = pd.read_excel(excel_file_single.name)
+              if process_mode_value == "DSC":
+                  try:
+                      meta_df = pd.read_excel(excel_file_single.name, sheet_name="Metadata")
+                      meta_dict = dict(zip(meta_df["Parameter"], meta_df["Value"]))
+                      dsc_meta["sample_name"] = str(meta_dict.get("Sample Name", ""))
+                      if pd.notna(meta_dict.get("Sample Mass (mg)")):
+                          dsc_meta["sample_mass"] = float(meta_dict["Sample Mass (mg)"])
+                  except Exception:
+                      pass
+        except ValueError as e:
+              # ... (giữ nguyên phần đọc file .XLS cũ) ...
           if "Excel file format cannot be determined" in str(e):
               gr.Info(f"Đã tìm thấy file .XLS đang chuyển đổi thành file Excel")
 
@@ -887,7 +1227,7 @@ def run_plot(config):
                 })
 
                 # 6. Xuất Excel sạch
-                df_p.to_excel("/tmp/file_da_xu_ly_xong.xlsx", index=False)
+                df_p.to_excel(temp_excel_path, index=False)
 
                 # # (Đọc lại)
                 # df = pd.read_excel("/content/file_da_xu_ly_xong.xlsx")
@@ -947,23 +1287,21 @@ def run_plot(config):
     # ---- Datetime ----
     if df is None or not isinstance(df, pd.DataFrame):
       raise gr.Error("Không có dữ liệu hợp lệ sau khi đọc file")
-    #gr.Info(f"header {df.columns.tolist()}")
 
-    try:
-      df['datetime'] = pd.to_datetime(df['datetime'], format='%Y-%m-%d %H:%M:%S')
-    except Exception as e:
-      print("Error datetime 2025-10-31 10:11:11, ",e)
-      try:
-        df['datetime'] = pd.to_datetime(df['datetime'], format='%d/%m/%Y %I:%M %p')
-      except Exception as e:
-        print("Error Time, ",e)
+    if process_mode_value != "DSC":
         try:
-          df['datetime'] = pd.to_datetime(df['Time'], format='%Y-%m-%d %H:%M:%S')
+            df['datetime'] = pd.to_datetime(df['datetime'], format='mixed')
         except Exception as e:
             try:
-              df['datetime'] = pd.to_datetime(df['Datetime'], format='%Y-%m-%d %H:%M:%S')
+                df['datetime'] = pd.to_datetime(df['datetime'], format='%d/%m/%Y %I:%M %p')
             except Exception as e:
-              raise gr.Error(f"Lỗi đọc cột thời gian: {e}")
+                try:
+                    df['datetime'] = pd.to_datetime(df['Time'], format='mixed')
+                except Exception as e:
+                    try:
+                        df['datetime'] = pd.to_datetime(df['Datetime'], format='mixed')
+                    except Exception as e:
+                        raise gr.Error(f"Lỗi đọc cột thời gian: {e}")
 
 
     #gr.Info(f"Đang Vẽ biểu đồ")
@@ -1019,6 +1357,7 @@ def run_plot(config):
         language = "EN"
         fontweight = "bold"
         charging_title = ""
+        fontstyle = "Arial"
         
     # ==========================================================
     # 3️⃣ FONT / STYLE CONFIG
@@ -1103,9 +1442,29 @@ def run_plot(config):
         iot_param,
 
         font_param,
-        language
-    )
+        language,
 
+        plot_mode,
+    )
+    
+    mass_override = config["dsc_sample_mass"]
+    final_dsc_mass = mass_override if mass_override and mass_override > 0 else dsc_meta["sample_mass"]
+    plot_config["dsc_param"] = dict(
+        sample_name=dsc_meta["sample_name"],
+        sample_mass_mg=final_dsc_mass,
+        enable_exo=config["dsc_enable_exo"],
+        exo_t_min=config["dsc_exo_min"],
+        exo_t_max=config["dsc_exo_max"],
+        enable_endo=config["dsc_enable_endo"],
+        endo_t_min=config["dsc_endo_min"],
+        endo_t_max=config["dsc_endo_max"],
+        label_phase=config["label_phase"],
+        integration_dsc=config["integration_dsc"],
+        enthalpy_dsc=config["enthalpy_dsc"],
+        peak_value_dsc=config["peak_value_dsc"],
+        origin_point_dsc=config["origin_point_dsc"],
+        end_point_dsc=config["end_point_dsc"]
+    )
     # ==========================================================
     # 5️⃣ CHỌN CHẾ ĐỘ VẼ
     # ==========================================================
@@ -1121,7 +1480,7 @@ def run_plot(config):
     # 2 = ABOVE TEMP
     # 3 = cả hai
 
-    if process_mode_value != "Laboratory" and process_mode_value != "AI":
+    if process_mode_value not in ["Laboratory", "AI", "DSC"]:
         if off_time_check and above_temp_time_check:
             off_time_mode = 3
 
@@ -1203,7 +1562,7 @@ def run_plot(config):
             config=plot_config
         )
         image_paths.append(img)
-        df_time_cut.to_excel("/tmp/cutting_file.xlsx", index=False)
+        df_time_cut.to_excel(temp_cutting_path, index=False)
     
     # ==========================================================
     # VẼ THEO TỪNG PHÂN ĐOẠN MODE (AI)
@@ -1323,17 +1682,18 @@ def run_plot(config):
     # ==========================================================
     # 8️⃣ EXCEL FILE (REQUIREMENT)
     # ==========================================================
-    if check_xlsx == 0:
-      excel_out_path = os.path.abspath(grouper.output_excel)
-      if not os.path.exists(excel_out_path):
-          gr.Info("File Excel output chưa được tạo")
-          excel_out_path = None
+    if check_xlsx == 0 and grouper is not None:
+        excel_out_path = os.path.abspath(grouper.output_excel)
+        if not os.path.exists(excel_out_path):
+            gr.Info("File Excel output chưa được tạo")
+            excel_out_path = None
     else:
-        excel_out_path = os.path.abspath("/tmp/file_da_xu_ly_xong.xlsx")
-        if not os.path.exists("/tmp/file_da_xu_ly_xong.xlsx"):
-          excel_out_path = None
-    if plot_mode =="Vẽ theo số giờ đầu":
-       excel_out_path ="/tmp/cutting_file.xlsx"
+        excel_out_path = temp_excel_path
+        if not os.path.exists(temp_excel_path):
+            excel_out_path = None
+
+    if plot_mode == "Vẽ theo số giờ đầu":
+        excel_out_path = temp_cutting_path
        
  except Exception as e:
     raise gr.Error(f"Lỗi run plot {e}")
@@ -1357,9 +1717,9 @@ with gr.Blocks(title="Thermal Experiment Plotter"
         with gr.Row():
             #excel_file = gr.File(label="Upload Excel (.xlsx)")
             excel_file = gr.File(
-              label="Upload data files (.xlsx, .xls, .csv)",
-              file_types=[".xlsx", ".xls", ".csv"],
-              file_count="multiple"
+                label="Upload data files (.xlsx, .xls, .csv, .txt)",
+                file_types=[".xlsx", ".xls", ".csv", ".txt"],
+                file_count="multiple"
             )
             row_start = gr.Number(label="Row start discharging (0 = only charging, 1 = only discharging)", minimum=0,value=0)
 
@@ -1373,7 +1733,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                                   minimum=0,
                                   value=5)
             process_mode = gr.Radio(
-            ["Laboratory", "VOX Cool", "VEEVOX","IoT","AI"],
+            ["Laboratory", "VOX Cool", "VEEVOX","IoT","AI", "DSC"],
             value=process_mode_setting,
             label="Chế độ xử lý dữ liệu"
         )
@@ -1473,7 +1833,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
             
             with gr.Row():
                 fontstyle = gr.Radio(
-                    ["DejaVu Sans", "Times New Roman"],
+                    ["DejaVu Sans", "Times New Roman","Arial"],
                     label="Font Style",
                     value="Times New Roman")
                 fontweight = gr.Radio(
@@ -1579,7 +1939,29 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                 label="IoT Error Line Label position",
                 value="best"
             )
-                
+        with gr.Accordion("🔬 DSC Mode Settings (Peak & Enthalpy)", open=False):
+            dsc_sample_mass = gr.Number(value=0, label="Sample Mass (mg) [0 = tự đọc từ file .txt]")
+            label_phase = gr.Textbox(
+                          label="Label for Phase",
+                          lines=1,
+                          value="Melting Phase"
+                    )
+            integration_dsc = gr.Number(value=1831.448, label="Integration")
+            enthalpy_dsc = gr.Number(value=379.462, label="Enthalpy (J/g)")
+            peak_value_dsc = gr.Number(value=-13.750, label="Peak Value")
+            origin_point_dsc = gr.Number(value=-19.890, label="Origin Point")
+            end_point_dsc = gr.Number(value=-10.080, label="End Point")
+
+            with gr.Row():
+                dsc_enable_exo = gr.Checkbox(label="Tính đỉnh Tỏa nhiệt (Exothermic)", value=False)
+                dsc_exo_min = gr.Number(value=-34.6, label="Exo Temp Min (°C)")
+                dsc_exo_max = gr.Number(value=-26.8, label="Exo Temp Max (°C)")
+            with gr.Row():
+                dsc_enable_endo = gr.Checkbox(label="Tính đỉnh Thu nhiệt (Endothermic)", value=True)
+                dsc_endo_min = gr.Number(value=-28.0, label="Endo Temp Min (°C)")
+                dsc_endo_max = gr.Number(value=-5.5, label="Endo Temp Max (°C)")
+
+
         run_btn = gr.Button("🚀 Run")
 
         gallery = gr.Gallery(label="Charts",height=700 , columns=1)
@@ -1647,6 +2029,20 @@ with gr.Blocks(title="Thermal Experiment Plotter"
             "split_labels":split_labels,
             "is_ffill_value":is_ffill_value,
             "is_only_ai_label_value":is_only_ai_label_value,
+
+            "dsc_sample_mass": dsc_sample_mass,
+            "dsc_enable_exo": dsc_enable_exo,
+            "dsc_exo_min": dsc_exo_min,
+            "dsc_exo_max": dsc_exo_max,
+            "dsc_enable_endo": dsc_enable_endo,
+            "dsc_endo_min": dsc_endo_min,
+            "dsc_endo_max": dsc_endo_max,
+            "label_phase":label_phase,
+            "integration_dsc": integration_dsc,
+            "enthalpy_dsc": enthalpy_dsc,
+            "peak_value_dsc": peak_value_dsc,
+            "origin_point_dsc": origin_point_dsc,
+            "end_point_dsc": end_point_dsc,
 
         }
         plot_config_state = gr.State()
