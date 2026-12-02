@@ -38,3 +38,12 @@ fonts/times.ttf filter=lfs diff=lfs merge=lfs -text
 fonts/timesbd.ttf filter=lfs diff=lfs merge=lfs -text
 fonts/timesbi.ttf filter=lfs diff=lfs merge=lfs -text
 fonts/timesi.ttf filter=lfs diff=lfs merge=lfs -text
+fonts/arial.ttf filter=lfs diff=lfs merge=lfs -text
+fonts/arialbd.ttf filter=lfs diff=lfs merge=lfs -text
+fonts/arialbi.ttf filter=lfs diff=lfs merge=lfs -text
+fonts/ariali.ttf filter=lfs diff=lfs merge=lfs -text
+fonts/ARIALN.TTF filter=lfs diff=lfs merge=lfs -text
+fonts/ARIALNB.TTF filter=lfs diff=lfs merge=lfs -text
+fonts/ARIALNBI.TTF filter=lfs diff=lfs merge=lfs -text
+fonts/ARIALNI.TTF filter=lfs diff=lfs merge=lfs -text
+fonts/ariblk.ttf filter=lfs diff=lfs merge=lfs -text
