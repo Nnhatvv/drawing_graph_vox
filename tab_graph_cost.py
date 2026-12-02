@@ -211,8 +211,8 @@ def create_cash_flow_chart(
     if a.shape != (10,) or b.shape != (10,) or not (np.isfinite(a).all() and np.isfinite(b).all()):
         raise gr.Error("Mỗi phương án phải có đúng 10 giá trị số hợp lệ.")
     language = str(language).upper()
-    label_35 = _localized_label(label_35, language, 35)
-    label_15 = _localized_label(label_15, language, 15)
+    label_35 = _localized_label(label_35, language, 15)
+    label_15 = _localized_label(label_15, language, 35)
     x_title = ("Năm" if language == "VI" else "Year") if str(x_title or "").strip().lower() in ("", "default") else x_title.strip()
     y_title = ("Dòng tiền chiết khấu tích lũy (VNĐ)" if language == "VI" else "Cumulative discounted cash flow (VND)") if str(y_title or "").strip().lower() in ("", "default") else y_title.strip()
 
@@ -332,10 +332,10 @@ def build_graph_cost_tab():
 
     with gr.Row():
         with gr.Column():
-            range_35 = gr.Textbox(label="Vùng dữ liệu phương án 1", value="G62:P62")
+            range_35 = gr.Textbox(label="Vùng dữ liệu phương án 1", value="G86:P86")
             label_35 = gr.Textbox(label="Nhãn phương án 1", value="Default")
         with gr.Column():
-            range_15 = gr.Textbox(label="Vùng dữ liệu phương án 2", value="G86:P86")
+            range_15 = gr.Textbox(label="Vùng dữ liệu phương án 2", value="G62:P62")
             label_15 = gr.Textbox(label="Nhãn phương án 2", value="Default")
 
     with gr.Accordion("⚙️ Chart settings", open=False):
