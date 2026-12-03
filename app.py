@@ -147,47 +147,52 @@ def parse_sta_txt_to_df(filepath: str):
 def auto_find_integration_bounds(t_arr, dsc_arr, mode='endo', slope_threshold=0.03):
     """
     Tự động quét sang 2 bên đỉnh peak để tìm nhiệt độ bắt đầu (Min) và kết thúc (Max) của vùng tích phân.
-    Khi độ dốc (đạo hàm) nhỏ hơn slope_threshold, đường cong được coi là đã phẳng (trở về baseline).
+    Hỗ trợ cả chiều gia nhiệt (tăng dần) và làm lạnh (giảm dần).
     """
     if len(dsc_arr) < 20:
-        return float(t_arr[0]), float(t_arr[-1])
-        
+        return float(np.min(t_arr)), float(np.max(t_arr))
+
+    # Nếu nhiệt độ đang chạy theo chiều giảm dần (Segment 1 - Exo), đảo ngược mảng để quét chuẩn
+    is_descending = t_arr[0] > t_arr[-1]
+    if is_descending:
+        t_work = t_arr[::-1]
+        dsc_work = dsc_arr[::-1]
+    else:
+        t_work = t_arr
+        dsc_work = dsc_arr
+
     # Làm mượt tín hiệu DSC để tránh nhiễu cục bộ
-    y_smooth = pd.Series(dsc_arr).rolling(window=10, min_periods=1, center=True).mean().values
-    
+    y_smooth = pd.Series(dsc_work).rolling(window=10, min_periods=1, center=True).mean().values
+
     # Tìm index của đỉnh Peak
     peak_idx = int(np.argmin(y_smooth)) if mode == 'endo' else int(np.argmax(y_smooth))
-    
+
     # Tính đạo hàm dy/dT
-    unique_mask = np.concatenate(([True], np.abs(np.diff(t_arr)) > 1e-5))
-    t_u = t_arr[unique_mask]
+    unique_mask = np.concatenate(([True], np.abs(np.diff(t_work)) > 1e-5))
+    t_u = t_work[unique_mask]
     y_u = y_smooth[unique_mask]
-    
+
     if len(t_u) < 5:
-        return float(t_arr[0]), float(t_arr[-1])
-        
+        return float(np.min(t_arr)), float(np.max(t_arr))
+
     grad = np.gradient(y_u, t_u)
-    
-    # Đồng bộ lại index của grad với mảng ban đầu
-    grad_full = np.interp(t_arr, t_u, grad)
-    
+    grad_full = np.interp(t_work, t_u, grad)
+
     # 1. Quét sang trái tìm Min
     left_idx = 0
     for i in range(peak_idx, 0, -1):
         if abs(grad_full[i]) < slope_threshold:
-            # Lùi thêm một chút để chắc chắn đã chạm hẳn vào baseline thẳng
             left_idx = max(0, i - 5)
             break
-            
+
     # 2. Quét sang phải tìm Max
-    right_idx = len(t_arr) - 1
-    for i in range(peak_idx, len(t_arr)):
+    right_idx = len(t_work) - 1
+    for i in range(peak_idx, len(t_work)):
         if abs(grad_full[i]) < slope_threshold:
-            # Tiến thêm một chút để chắc chắn chạm baseline
-            right_idx = min(len(t_arr) - 1, i + 5)
+            right_idx = min(len(t_work) - 1, i + 5)
             break
-            
-    return float(t_arr[left_idx]), float(t_arr[right_idx])
+
+    return float(t_work[left_idx]), float(t_work[right_idx])
 
 def analyze_dsc_peak(seg_df: pd.DataFrame, t_range: tuple, mode: str = "exo", mass_mg: float = 1.0):
     """Tính Integration (mJ), Enthalpy (J/g), Peak Value, Origin Point và End Point."""
@@ -348,133 +353,132 @@ def draw_dsc_chart(df: pd.DataFrame, graph_title: str, config: dict):
     #     ax.plot(df["Temperature"], df["DSC_mW"], color="#ff3b00", linewidth=lw, label=f"{sample_name}-DSC")
     #     seg_endo = df
     
-    # 1. Chỉ vẽ Segment 2 (nếu có cột Segment), ngược lại vẽ toàn bộ dữ liệu
+    # 1. Xác định các Segment cần vẽ dựa trên checkbox Exo / Endo
     if "Segment" in df.columns:
-        sub_seg2 = df[df["Segment"] == 2]
-        if sub_seg2.empty:
-            raise gr.Error("Không tìm thấy dữ liệu Segment 2 trong file.")
-        ax.plot(
-            sub_seg2["Temperature"],
-            sub_seg2["DSC_mW"],
-            color="#ff3b00",
-            linewidth=lw,
-            label=dsc_ps.label_phase or f"{sample_name}[3]-DSC",
-        )
-        seg_endo = sub_seg2
+        seg_exo = df[df["Segment"] == 1]
+        seg_endo = df[df["Segment"] == 2]
+
+        if dsc_ps.enable_exo and not seg_exo.empty:
+            ax.plot(
+                seg_exo["Temperature"],
+                seg_exo["DSC_mW"],
+                color="#111111",
+                linewidth=lw,
+                label=f"{sample_name}[2]-DSC" if dsc_ps.enable_endo else (dsc_ps.label_phase or f"{sample_name}[2]-DSC"),
+            )
+
+        if dsc_ps.enable_endo and not seg_endo.empty:
+            ax.plot(
+                seg_endo["Temperature"],
+                seg_endo["DSC_mW"],
+                color="#ff3b00",
+                linewidth=lw,
+                label=dsc_ps.label_phase or f"{sample_name}[3]-DSC",
+            )
+
+        if not dsc_ps.enable_exo and not dsc_ps.enable_endo:
+            raise gr.Error("Vui lòng chọn ít nhất một đỉnh (Exothermic hoặc Endothermic) để vẽ.")
     else:
+        line_color = "#111111" if (dsc_ps.enable_exo and not dsc_ps.enable_endo) else "#ff3b00"
         ax.plot(
             df["Temperature"],
             df["DSC_mW"],
-            color="#ff3b00",
+            color=line_color,
             linewidth=lw,
             label=dsc_ps.label_phase or f"{sample_name}-DSC",
         )
+        seg_exo = df
         seg_endo = df
 
     info_fontsize = max(12, font_ps.legend_size - 2)
 
-    # 2. Chỉ tính và vẽ vùng tích phân đỉnh Thu nhiệt (Endothermic - màu cam đỏ)
-    # 2. Chỉ tính và vẽ vùng tích phân đỉnh Thu nhiệt (Endothermic - màu cam đỏ)
+    # Hàm phụ trợ vẽ vùng tích phân, tiếp tuyến và textbox cho từng đỉnh
+    def render_peak_overlay(peak_res, color_hex, text_dx, text_dy):
+        sub_p, base_p = peak_res["sub"], peak_res["baseline"]
+        ax.plot(sub_p["Temperature"], base_p, color=color_hex, linestyle="--", linewidth=1.0)
+        ax.fill_between(sub_p["Temperature"], base_p, sub_p["DSC_mW"], color="#f0f0f0", alpha=0.55)
+        for idx in range(0, len(sub_p), max(1, len(sub_p) // 18)):
+            ax.plot(
+                [sub_p["Temperature"].iloc[idx]] * 2,
+                [base_p[idx], sub_p["DSC_mW"].iloc[idx]],
+                color="#999999",
+                linestyle="--",
+                linewidth=0.6,
+                alpha=0.7,
+            )
+        for end_i in [0, -1]:
+            ax.plot(
+                [sub_p["Temperature"].iloc[end_i]] * 2,
+                [base_p[end_i] - 0.7, base_p[end_i] + 0.7],
+                color="#1a45ff",
+                linewidth=1.1,
+            )
+        ax.plot(peak_res["peak_temp"], peak_res["peak_dsc"], marker="x", markersize=7, color=color_hex, markeredgewidth=1.5)
+        ax.plot([peak_res["onset_temp"], peak_res["tan1"][0]], [peak_res["onset_y"], peak_res["tan1"][1]], color=color_hex, linestyle="--", linewidth=0.9)
+        ax.plot([peak_res["endset_temp"], peak_res["tan2"][0]], [peak_res["endset_y"], peak_res["tan2"][1]], color=color_hex, linestyle="--", linewidth=0.9)
+
+        integ_val = dsc_ps.integration_dsc if dsc_ps.integration_dsc != 0 else peak_res["integration_mj"]
+        enth_val = float(dsc_ps.enthalpy_dsc)
+        peak_val = dsc_ps.peak_value_dsc if dsc_ps.peak_value_dsc != 0 else peak_res["peak_temp"]
+        orig_val = dsc_ps.origin_point_dsc if dsc_ps.origin_point_dsc != 0 else peak_res["onset_temp"]
+        end_val = dsc_ps.end_point_dsc if dsc_ps.end_point_dsc != 0 else peak_res["endset_temp"]
+
+        info_text = (
+            f"All Info Of Peak:\n"
+            f"Integration:{integ_val:.3f}mJ\n"
+            f"Enthalpy:{enth_val:.3f}J/g\n"
+            f"Peak Value:{peak_val:.3f}°C\n"
+            f"Origin Point:{orig_val:.3f}°C\n"
+            f"End Point:{end_val:.3f}°C"
+        )
+        print(f"Debug Info: {info_text}")
+
+        peak_x, peak_y = peak_res["peak_temp"], peak_res["peak_dsc"]
+        ax.annotate(
+            info_text,
+            xy=(peak_x, peak_y),
+            xytext=(peak_x + text_dx, peak_y + text_dy),
+            textcoords="data",
+            fontsize=info_fontsize,
+            fontweight=fw,
+            color=color_hex,
+            va="top",
+            ha="left",
+            linespacing=1.4,
+            arrowprops=dict(arrowstyle="-", linestyle="--", color=color_hex, linewidth=0.8, shrinkA=8, shrinkB=4),
+            bbox=dict(facecolor="white", edgecolor="none", alpha=0.85, pad=2),
+        )
+
+    # 2A. Tính và vẽ vùng tích phân đỉnh Tỏa nhiệt (Exothermic - màu đen)
+    if dsc_ps.enable_exo and not seg_exo.empty:
+        if dsc_ps.exo_t_min == 0 and dsc_ps.exo_t_max == 0:
+            exo_min, exo_max = auto_find_integration_bounds(
+                seg_exo["Temperature"].values,
+                seg_exo["DSC_mW"].values,
+                mode="exo",
+            )
+        else:
+            exo_min, exo_max = dsc_ps.exo_t_min, dsc_ps.exo_t_max
+
+        p1 = analyze_dsc_peak(seg_exo, (exo_min, exo_max), mode="exo", mass_mg=mass_mg)
+        if p1:
+            # Đặt textbox sang bên phải đỉnh Exo (vùng trống từ -26°C đến -5°C, phía trên đường cong)
+            render_peak_overlay(p1, color_hex="#111111", text_dx=12.0, text_dy=-1.5)
+
+    # 2B. Tính và vẽ vùng tích phân đỉnh Thu nhiệt (Endothermic - màu cam đỏ)
     if dsc_ps.enable_endo and not seg_endo.empty:
-        # Tự động tính Min/Max nếu người dùng để 0
         if dsc_ps.endo_t_min == 0 and dsc_ps.endo_t_max == 0:
             t_min, t_max = auto_find_integration_bounds(
-                seg_endo["Temperature"].values, 
-                seg_endo["DSC_mW"].values, 
-                mode="endo"
+                seg_endo["Temperature"].values,
+                seg_endo["DSC_mW"].values,
+                mode="endo",
             )
         else:
             t_min, t_max = dsc_ps.endo_t_min, dsc_ps.endo_t_max
-            
+
         p2 = analyze_dsc_peak(seg_endo, (t_min, t_max), mode="endo", mass_mg=mass_mg)
-
         if p2:
-            sub2, base2 = p2["sub"], p2["baseline"]
-            ax.plot(sub2["Temperature"], base2, color="#ff3b00", linestyle="--", linewidth=1.0)
-            ax.fill_between(sub2["Temperature"], base2, sub2["DSC_mW"], color="#f0f0f0", alpha=0.55)
-            for idx in range(0, len(sub2), max(1, len(sub2) // 18)):
-                ax.plot([sub2["Temperature"].iloc[idx]] * 2, [base2[idx], sub2["DSC_mW"].iloc[idx]],
-                        color="#999999", linestyle="--", linewidth=0.6, alpha=0.7)
-            for end_i in [0, -1]:
-                ax.plot([sub2["Temperature"].iloc[end_i]] * 2, [base2[end_i] - 0.7, base2[end_i] + 0.7],
-                        color="#1a45ff", linewidth=1.1)
-            ax.plot(p2["peak_temp"], p2["peak_dsc"], marker="x", markersize=7, color="#ff3b00", markeredgewidth=1.5)
-            ax.plot([p2["onset_temp"], p2["tan1"][0]], [p2["onset_y"], p2["tan1"][1]], color="#ff3b00", linestyle="--", linewidth=0.9)
-            ax.plot([p2["endset_temp"], p2["tan2"][0]], [p2["endset_y"], p2["tan2"][1]], color="#ff3b00", linestyle="--", linewidth=0.9)
-
-            integ_val = dsc_ps.integration_dsc if dsc_ps.integration_dsc != 0 else p2['integration_mj']
-            enth_val = float(dsc_ps.enthalpy_dsc)  # Bắt buộc dùng giá trị nhập thủ công
-            peak_val = dsc_ps.peak_value_dsc if dsc_ps.peak_value_dsc != 0 else p2['peak_temp']
-            orig_val = dsc_ps.origin_point_dsc if dsc_ps.origin_point_dsc != 0 else p2['onset_temp']
-            end_val = dsc_ps.end_point_dsc if dsc_ps.end_point_dsc != 0 else p2['endset_temp']
-
-            info2 = (
-                f"All Info Of Peak:\n"
-                f"Integration:{integ_val:.3f}mJ\n"
-                f"Enthalpy:{enth_val:.3f}J/g\n"
-                f"Peak Value:{peak_val:.3f}°C\n"
-                f"Origin Point:{orig_val:.3f}°C\n"
-                f"End Point:{end_val:.3f}°C"
-            )
-            print(f"Debug Info: {info2}")  # Debug print to check the values
-            # info2 = (
-            #         f"All Info Of Peak:\n"
-            #         f"Integration:{dsc_ps.integration_dsc:.3f}mJ\n"
-            #         f"Enthalpy:{dsc_ps.enthalpy_dsc:.3f}J/g\n"
-            #         f"Peak Value:{dsc_ps.peak_value_dsc:.3f}°C\n"
-            #         f"Origin Point:{dsc_ps.origin_point_dsc:.3f}°C\n"
-            #         f"End Point:{dsc_ps.end_point_dsc:.3f}°C"
-            #             )
-            # ax.text(p2["peak_temp"] + 11.5, p2["peak_dsc"] + 9.5, info2, fontsize=info_fontsize, fontweight=fw,
-            #         color="#ff3b00", va="top", ha="left", linespacing=1.4)
-
-            # Vị trí đỉnh Peak
-            peak_x = p2["peak_temp"]
-            peak_y = p2["peak_dsc"]
-
-            # Vị trí textbox
-            text_x = peak_x + 11.5
-            text_y = peak_y + 9.5
-
-            # Vẽ textbox và đường nối từ Peak
-            ax.annotate(
-                info2,
-
-                # Điểm bắt đầu đường nối: đỉnh Peak
-                xy=(peak_x, peak_y),
-
-                # Vị trí textbox
-                xytext=(text_x, text_y),
-
-                # Cả Peak và textbox đều dùng tọa độ dữ liệu
-                textcoords="data",
-
-                # Kiểu hiển thị textbox
-                fontsize=info_fontsize,
-                fontweight=fw,
-                color="#ff3b00",
-                va="top",
-                ha="left",
-                linespacing=1.4,
-
-                # Đường nối nét đứt
-                arrowprops=dict(
-                    arrowstyle="-",
-                    linestyle="--",
-                    color="#ff3b00",
-                    linewidth=0.8,
-                    shrinkA=8,
-                    shrinkB=4
-                ),
-
-                # Nền trắng để đường nối không xuyên qua chữ
-                bbox=dict(
-                    facecolor="white",
-                    edgecolor="none",
-                    alpha=0.85,
-                    pad=2
-                )
-            )
+            render_peak_overlay(p2, color_hex="#ff3b00", text_dx=11.5, text_dy=9.5)
 
 
     # 3. Nhãn trục & định dạng chuẩn SPEC (trục X và trục Y đều màu đen)
@@ -488,6 +492,10 @@ def draw_dsc_chart(df: pd.DataFrame, graph_title: str, config: dict):
 
     if cfg.offset_min != -999 and cfg.offset_max != -999:
         ax.set_xlim(cfg.offset_min, cfg.offset_max)
+
+    # Nới nhẹ khoảng trống phía trên trục Y để mũi tên Exothermic không đè vào đỉnh peak
+    y_bot, y_top = ax.get_ylim()
+    ax.set_ylim(y_bot, y_top + 0.12 * (y_top - y_bot))
 
     # Mũi tên Exothermic góc trên bên trái
     x_left, x_right = ax.get_xlim()
@@ -2090,8 +2098,8 @@ with gr.Blocks(title="Thermal Experiment Plotter"
 
             with gr.Row():
                 dsc_enable_exo = gr.Checkbox(label="Tính đỉnh Tỏa nhiệt (Exothermic)", value=False)
-                dsc_exo_min = gr.Number(value=-34.6, label="Exo Temp Min (°C)")
-                dsc_exo_max = gr.Number(value=-26.8, label="Exo Temp Max (°C)")
+                dsc_exo_min = gr.Number(value=0, label="Exo Temp Min (°C) [0 = Tự động]")
+                dsc_exo_max = gr.Number(value=0, label="Exo Temp Max (°C) [0 = Tự động]")
             with gr.Row():
                 dsc_enable_endo = gr.Checkbox(label="Tính đỉnh Thu nhiệt (Endothermic)", value=True)
                 dsc_endo_min = gr.Number(value=0, label="Endo Temp Min (°C) [0 = Tự động]")
