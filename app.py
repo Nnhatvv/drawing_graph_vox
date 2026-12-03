@@ -144,6 +144,50 @@ def parse_sta_txt_to_df(filepath: str):
     df = pd.DataFrame(rows, columns=["Segment", "Time_min", "Temperature", "DSC_mW"])
     return df, sample_name, sample_mass
 
+def auto_find_integration_bounds(t_arr, dsc_arr, mode='endo', slope_threshold=0.03):
+    """
+    Tự động quét sang 2 bên đỉnh peak để tìm nhiệt độ bắt đầu (Min) và kết thúc (Max) của vùng tích phân.
+    Khi độ dốc (đạo hàm) nhỏ hơn slope_threshold, đường cong được coi là đã phẳng (trở về baseline).
+    """
+    if len(dsc_arr) < 20:
+        return float(t_arr[0]), float(t_arr[-1])
+        
+    # Làm mượt tín hiệu DSC để tránh nhiễu cục bộ
+    y_smooth = pd.Series(dsc_arr).rolling(window=10, min_periods=1, center=True).mean().values
+    
+    # Tìm index của đỉnh Peak
+    peak_idx = int(np.argmin(y_smooth)) if mode == 'endo' else int(np.argmax(y_smooth))
+    
+    # Tính đạo hàm dy/dT
+    unique_mask = np.concatenate(([True], np.abs(np.diff(t_arr)) > 1e-5))
+    t_u = t_arr[unique_mask]
+    y_u = y_smooth[unique_mask]
+    
+    if len(t_u) < 5:
+        return float(t_arr[0]), float(t_arr[-1])
+        
+    grad = np.gradient(y_u, t_u)
+    
+    # Đồng bộ lại index của grad với mảng ban đầu
+    grad_full = np.interp(t_arr, t_u, grad)
+    
+    # 1. Quét sang trái tìm Min
+    left_idx = 0
+    for i in range(peak_idx, 0, -1):
+        if abs(grad_full[i]) < slope_threshold:
+            # Lùi thêm một chút để chắc chắn đã chạm hẳn vào baseline thẳng
+            left_idx = max(0, i - 5)
+            break
+            
+    # 2. Quét sang phải tìm Max
+    right_idx = len(t_arr) - 1
+    for i in range(peak_idx, len(t_arr)):
+        if abs(grad_full[i]) < slope_threshold:
+            # Tiến thêm một chút để chắc chắn chạm baseline
+            right_idx = min(len(t_arr) - 1, i + 5)
+            break
+            
+    return float(t_arr[left_idx]), float(t_arr[right_idx])
 
 def analyze_dsc_peak(seg_df: pd.DataFrame, t_range: tuple, mode: str = "exo", mass_mg: float = 1.0):
     """Tính Integration (mJ), Enthalpy (J/g), Peak Value, Origin Point và End Point."""
@@ -163,22 +207,63 @@ def analyze_dsc_peak(seg_df: pd.DataFrame, t_range: tuple, mode: str = "exo", ma
     integration_mj = float(np.trapezoid(np.abs(diff), t_sec)) if hasattr(np, "trapezoid") else float(np.trapz(np.abs(diff), t_sec))
     enthalpy_jg = integration_mj / mass_mg if mass_mg > 0 else 0.0
 
-    def find_tangent_intersect(t_arr, y_arr, b_arr):
-        if len(y_arr) < 5:
+    
+
+    def find_tangent_intersect(time_arr, t_arr, y_arr, b_arr):
+        n = len(y_arr)
+        if n < 5:
             return float(t_arr[0]), float(b_arr[0]), float(t_arr[0]), float(y_arr[0])
-        grad = np.gradient(y_arr, np.arange(len(y_arr)))
-        idx = int(np.argmax(np.abs(grad)))
-        i1, i2 = max(0, idx - 3), min(len(y_arr) - 1, idx + 3)
-        dt, dy = t_arr[i2] - t_arr[i1], y_arr[i2] - y_arr[i1]
-        if abs(dt) > 1e-6 and abs(dy) > 1e-6:
-            slope = dy / dt
-            y_base_ref = b_arr[idx]
-            t_intersect = t_arr[idx] + (y_base_ref - y_arr[idx]) / slope
-            return float(t_intersect), float(y_base_ref), float(t_arr[idx]), float(y_arr[idx])
+
+        # 1. Làm mượt nhẹ chuỗi DSC để khử nhiễu bậc thang
+        win = min(7, n if n % 2 == 1 else n - 1)
+        y_smooth = pd.Series(y_arr).rolling(window=win, center=True, min_periods=1).mean().values
+
+        # 2. Tính đạo hàm theo THỜI GIAN (dDSC / dt) giống phần mềm gốc của máy DSC
+        grad_time = np.gradient(y_smooth, time_arr)
+        idx = int(np.argmax(np.abs(grad_time)))
+
+        # 3. Hồi quy tuyến tính theo thời gian quanh điểm uốn (±4 điểm)
+        i1 = max(0, idx - 4)
+        i2 = min(n, idx + 5)
+        time_win = time_arr[i1:i2]
+        y_win = y_smooth[i1:i2]
+
+        if np.ptp(time_win) > 1e-6 and len(time_win) >= 2:
+            slope, intercept = np.polyfit(time_win, y_win, 1)
+
+            # Đường baseline theo thời gian
+            if abs(time_arr[-1] - time_arr[0]) > 1e-6:
+                b_slope = (b_arr[-1] - b_arr[0]) / (time_arr[-1] - time_arr[0])
+                b_intercept = b_arr[0] - b_slope * time_arr[0]
+            else:
+                b_slope = 0.0
+                b_intercept = float(b_arr[idx])
+
+            # 4. Tìm THỜI ĐIỂM giao cắt (time_intersect) giữa tiếp tuyến và baseline
+            if abs(slope - b_slope) > 1e-6:
+                time_intersect = (b_intercept - intercept) / (slope - b_slope)
+                y_intersect = slope * time_intersect + intercept
+
+                # 5. Nội suy tuyến tính từ thời điểm giao cắt sang NHIỆT ĐỘ (Onset/Endset Temp)
+                temp_intersect = float(np.interp(time_intersect, time_arr, t_arr))
+                return (
+                    temp_intersect,
+                    float(y_intersect),
+                    float(t_arr[idx]),
+                    float(y_smooth[idx]),
+                )
+
         return float(t_arr[0]), float(b_arr[0]), float(t_arr[0]), float(y_arr[0])
 
-    onset_temp, onset_y, tan1_t, tan1_y = find_tangent_intersect(temp[:peak_idx + 1], dsc[:peak_idx + 1], baseline[:peak_idx + 1])
-    endset_temp, endset_y, tan2_t, tan2_y = find_tangent_intersect(temp[peak_idx:], dsc[peak_idx:], baseline[peak_idx:])
+    # onset_temp, onset_y, tan1_t, tan1_y = find_tangent_intersect(temp[:peak_idx + 1], dsc[:peak_idx + 1], baseline[:peak_idx + 1])
+    # endset_temp, endset_y, tan2_t, tan2_y = find_tangent_intersect(temp[peak_idx:], dsc[peak_idx:], baseline[peak_idx:])
+    
+    onset_temp, onset_y, tan1_t, tan1_y = find_tangent_intersect(
+        t_sec[:peak_idx + 1], temp[:peak_idx + 1], dsc[:peak_idx + 1], baseline[:peak_idx + 1]
+    )
+    endset_temp, endset_y, tan2_t, tan2_y = find_tangent_intersect(
+        t_sec[peak_idx:], temp[peak_idx:], dsc[peak_idx:], baseline[peak_idx:]
+    )
 
     return {
         "sub": sub,
@@ -248,26 +333,61 @@ def draw_dsc_chart(df: pd.DataFrame, graph_title: str, config: dict):
     fw = font_ps.fontweight
 
     # 1. Vẽ đường cong DSC
+    # if "Segment" in df.columns:
+    #     seg_styles = [
+    #         (0, "#0022ff", f"{sample_name}[1]-DSC"),
+    #         (1, "#111111", f"{sample_name}[2]-DSC"),
+    #         (2, "#ff3b00", dsc_ps.label_phase or f"{sample_name}[3]-DSC"),
+    #     ]
+    #     for seg_id, color, lbl in seg_styles:
+    #         sub_seg = df[df["Segment"] == seg_id]
+    #         if not sub_seg.empty:
+    #             ax.plot(sub_seg["Temperature"], sub_seg["DSC_mW"], color=color, linewidth=lw, label=lbl)
+    #     seg_endo = df[df["Segment"] == 2] if not df[df["Segment"] == 2].empty else df
+    # else:
+    #     ax.plot(df["Temperature"], df["DSC_mW"], color="#ff3b00", linewidth=lw, label=f"{sample_name}-DSC")
+    #     seg_endo = df
+    
+    # 1. Chỉ vẽ Segment 2 (nếu có cột Segment), ngược lại vẽ toàn bộ dữ liệu
     if "Segment" in df.columns:
-        seg_styles = [
-            (0, "#0022ff", f"{sample_name}[1]-DSC"),
-            (1, "#111111", f"{sample_name}[2]-DSC"),
-            (2, "#ff3b00", dsc_ps.label_phase or f"{sample_name}[3]-DSC"),
-        ]
-        for seg_id, color, lbl in seg_styles:
-            sub_seg = df[df["Segment"] == seg_id]
-            if not sub_seg.empty:
-                ax.plot(sub_seg["Temperature"], sub_seg["DSC_mW"], color=color, linewidth=lw, label=lbl)
-        seg_endo = df[df["Segment"] == 2] if not df[df["Segment"] == 2].empty else df
+        sub_seg2 = df[df["Segment"] == 2]
+        if sub_seg2.empty:
+            raise gr.Error("Không tìm thấy dữ liệu Segment 2 trong file.")
+        ax.plot(
+            sub_seg2["Temperature"],
+            sub_seg2["DSC_mW"],
+            color="#ff3b00",
+            linewidth=lw,
+            label=dsc_ps.label_phase or f"{sample_name}[3]-DSC",
+        )
+        seg_endo = sub_seg2
     else:
-        ax.plot(df["Temperature"], df["DSC_mW"], color="#ff3b00", linewidth=lw, label=f"{sample_name}-DSC")
+        ax.plot(
+            df["Temperature"],
+            df["DSC_mW"],
+            color="#ff3b00",
+            linewidth=lw,
+            label=dsc_ps.label_phase or f"{sample_name}-DSC",
+        )
         seg_endo = df
 
     info_fontsize = max(12, font_ps.legend_size - 2)
 
     # 2. Chỉ tính và vẽ vùng tích phân đỉnh Thu nhiệt (Endothermic - màu cam đỏ)
+    # 2. Chỉ tính và vẽ vùng tích phân đỉnh Thu nhiệt (Endothermic - màu cam đỏ)
     if dsc_ps.enable_endo and not seg_endo.empty:
-        p2 = analyze_dsc_peak(seg_endo, (dsc_ps.endo_t_min, dsc_ps.endo_t_max), mode="endo", mass_mg=mass_mg)
+        # Tự động tính Min/Max nếu người dùng để 0
+        if dsc_ps.endo_t_min == 0 and dsc_ps.endo_t_max == 0:
+            t_min, t_max = auto_find_integration_bounds(
+                seg_endo["Temperature"].values, 
+                seg_endo["DSC_mW"].values, 
+                mode="endo"
+            )
+        else:
+            t_min, t_max = dsc_ps.endo_t_min, dsc_ps.endo_t_max
+            
+        p2 = analyze_dsc_peak(seg_endo, (t_min, t_max), mode="endo", mass_mg=mass_mg)
+
         if p2:
             sub2, base2 = p2["sub"], p2["baseline"]
             ax.plot(sub2["Temperature"], base2, color="#ff3b00", linestyle="--", linewidth=1.0)
@@ -282,22 +402,29 @@ def draw_dsc_chart(df: pd.DataFrame, graph_title: str, config: dict):
             ax.plot([p2["onset_temp"], p2["tan1"][0]], [p2["onset_y"], p2["tan1"][1]], color="#ff3b00", linestyle="--", linewidth=0.9)
             ax.plot([p2["endset_temp"], p2["tan2"][0]], [p2["endset_y"], p2["tan2"][1]], color="#ff3b00", linestyle="--", linewidth=0.9)
 
-            # info2 = (
-            #     f"All Info Of Peak:\n"
-            #     f"Integration:{p2['integration_mj']:.3f}mJ\n"
-            #     f"Enthalpy:{p2['enthalpy_jg']:.3f}J/g\n"
-            #     f"Peak Value:{p2['peak_temp']:.3f}°C\n"
-            #     f"Origin Point:{p2['onset_temp']:.3f}°C\n"
-            #     f"End Point:{p2['endset_temp']:.3f}°C"
-            # )
+            integ_val = dsc_ps.integration_dsc if dsc_ps.integration_dsc != 0 else p2['integration_mj']
+            enth_val = float(dsc_ps.enthalpy_dsc)  # Bắt buộc dùng giá trị nhập thủ công
+            peak_val = dsc_ps.peak_value_dsc if dsc_ps.peak_value_dsc != 0 else p2['peak_temp']
+            orig_val = dsc_ps.origin_point_dsc if dsc_ps.origin_point_dsc != 0 else p2['onset_temp']
+            end_val = dsc_ps.end_point_dsc if dsc_ps.end_point_dsc != 0 else p2['endset_temp']
+
             info2 = (
-                    f"All Info Of Peak:\n"
-                    f"Integration:{dsc_ps.integration_dsc:.3f}mJ\n"
-                    f"Enthalpy:{dsc_ps.enthalpy_dsc:.3f}J/g\n"
-                    f"Peak Value:{dsc_ps.peak_value_dsc:.3f}°C\n"
-                    f"Origin Point:{dsc_ps.origin_point_dsc:.3f}°C\n"
-                    f"End Point:{dsc_ps.end_point_dsc:.3f}°C"
-                        )
+                f"All Info Of Peak:\n"
+                f"Integration:{integ_val:.3f}mJ\n"
+                f"Enthalpy:{enth_val:.3f}J/g\n"
+                f"Peak Value:{peak_val:.3f}°C\n"
+                f"Origin Point:{orig_val:.3f}°C\n"
+                f"End Point:{end_val:.3f}°C"
+            )
+            print(f"Debug Info: {info2}")  # Debug print to check the values
+            # info2 = (
+            #         f"All Info Of Peak:\n"
+            #         f"Integration:{dsc_ps.integration_dsc:.3f}mJ\n"
+            #         f"Enthalpy:{dsc_ps.enthalpy_dsc:.3f}J/g\n"
+            #         f"Peak Value:{dsc_ps.peak_value_dsc:.3f}°C\n"
+            #         f"Origin Point:{dsc_ps.origin_point_dsc:.3f}°C\n"
+            #         f"End Point:{dsc_ps.end_point_dsc:.3f}°C"
+            #             )
             # ax.text(p2["peak_temp"] + 11.5, p2["peak_dsc"] + 9.5, info2, fontsize=info_fontsize, fontweight=fw,
             #         color="#ff3b00", va="top", ha="left", linespacing=1.4)
 
@@ -1055,6 +1182,12 @@ def run_plot(config):
     # Kiểm tra nếu chưa đổi tên người thực hiện thì không cho xử lý
     if show_executor == True and executor_name == "Sửa lại thành tên người thực hiện":
             raise gr.Error("Vui lòng đổi lại tên người thực hiện")
+
+    # Bắt buộc nhập Enthalpy thủ công khi chạy chế độ DSC
+    if process_mode_value == "DSC":
+        enthalpy_val = config.get("enthalpy_dsc")
+        if enthalpy_val is None or float(enthalpy_val) <= 0:
+            raise gr.Error("Vui lòng nhập giá trị Enthalpy (J/g) trong mục DSC Mode Settings!")
     
     clear_files()
     df = None
@@ -1161,7 +1294,7 @@ def run_plot(config):
           excel_file_single = excel_file
 
       dsc_meta = {"sample_name": "", "sample_mass": 1.0}
-      if process_mode_value == "DSC" and excel_file_single.name.lower().endswith(".txt"):
+      if process_mode_value == "DSC" and excel_file_single.name.lower().endswith((".txt", ".mdsc")):
           df, s_name, s_mass = parse_sta_txt_to_df(excel_file_single.name)
           dsc_meta = {"sample_name": s_name, "sample_mass": s_mass}
           df.to_excel(temp_excel_path, index=False)
@@ -1717,8 +1850,8 @@ with gr.Blocks(title="Thermal Experiment Plotter"
         with gr.Row():
             #excel_file = gr.File(label="Upload Excel (.xlsx)")
             excel_file = gr.File(
-                label="Upload data files (.xlsx, .xls, .csv, .txt)",
-                file_types=[".xlsx", ".xls", ".csv", ".txt"],
+                label="Upload data files (.xlsx, .xls, .csv, .txt, .mdsc)",
+                file_types=[".xlsx", ".xls", ".csv", ".txt", ".mdsc"],
                 file_count="multiple"
             )
             row_start = gr.Number(label="Row start discharging (0 = only charging, 1 = only discharging)", minimum=0,value=0)
@@ -1940,17 +2073,20 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                 value="best"
             )
         with gr.Accordion("🔬 DSC Mode Settings (Peak & Enthalpy)", open=False):
-            dsc_sample_mass = gr.Number(value=0, label="Sample Mass (mg) [0 = tự đọc từ file .txt]")
+            dsc_sample_mass = gr.Number(value=0, label="Sample Mass (mg) [0 = tự đọc từ file .mdsc hoặc .txt]")
             label_phase = gr.Textbox(
                           label="Label for Phase",
                           lines=1,
                           value="Melting Phase"
                     )
-            integration_dsc = gr.Number(value=1831.448, label="Integration")
-            enthalpy_dsc = gr.Number(value=379.462, label="Enthalpy (J/g)")
-            peak_value_dsc = gr.Number(value=-13.750, label="Peak Value")
-            origin_point_dsc = gr.Number(value=-19.890, label="Origin Point")
-            end_point_dsc = gr.Number(value=-10.080, label="End Point")
+            integration_dsc = gr.Number(value=0, label="Integration")
+            enthalpy_dsc = gr.Number(
+                value=None,
+                label="Enthalpy (J/g) * [Bắt buộc nhập thủ công]"
+            )
+            peak_value_dsc = gr.Number(value=0, label="Peak Value")
+            origin_point_dsc = gr.Number(value=0, label="Origin Point")
+            end_point_dsc = gr.Number(value=0, label="End Point")
 
             with gr.Row():
                 dsc_enable_exo = gr.Checkbox(label="Tính đỉnh Tỏa nhiệt (Exothermic)", value=False)
@@ -1958,8 +2094,8 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                 dsc_exo_max = gr.Number(value=-26.8, label="Exo Temp Max (°C)")
             with gr.Row():
                 dsc_enable_endo = gr.Checkbox(label="Tính đỉnh Thu nhiệt (Endothermic)", value=True)
-                dsc_endo_min = gr.Number(value=-28.0, label="Endo Temp Min (°C)")
-                dsc_endo_max = gr.Number(value=-5.5, label="Endo Temp Max (°C)")
+                dsc_endo_min = gr.Number(value=0, label="Endo Temp Min (°C) [0 = Tự động]")
+                dsc_endo_max = gr.Number(value=0, label="Endo Temp Max (°C) [0 = Tự động]")
 
 
         run_btn = gr.Button("🚀 Run")
