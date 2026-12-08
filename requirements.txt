@@ -6,3 +6,4 @@ Pillow
 openpyxl
 google-api-python-client
 google-oauth2-tool
+xlrd==2.0.2

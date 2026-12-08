@@ -11,6 +11,8 @@ import re
 from datetime import datetime
 import io
 import os, json
+import tempfile
+from pathlib import Path
 
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
@@ -458,26 +460,272 @@ def run_comsumption_data(excel_file_consumption,customer_option):
     
     return "output.xlsx"
 
+# Daily Energy settings (independent of Customer Report)
+EPI_CHECK_WINDOW_MIN = 10
+EPI_RECOVERY_SAMPLES = 3
+EPI_DROP_TOLERANCE = 0.1
+RESET_MIN_SAMPLES = 5
+MIDNIGHT_TOLERANCE_MIN = 5
+AUTO_CORRECT_TEMP_ERROR = True
+ALLOW_RESET_ESTIMATION = False
+
+
+def resolve_energy_columns(df, source="Auto", time_col="Time", epi_col="Điện Năng Tiêu Thụ(EPI)"):
+    df = df.copy()
+    df.columns = [str(c).strip() for c in df.columns]
+    if df.columns.duplicated().any():
+        raise ValueError("Tên cột bị trùng sau khi loại khoảng trắng")
+    presets = {"ERA": (("Datetime",), ("energy_kwh",)),
+               "VEEVOX": (("Time",), ("Điện Năng Tiêu Thụ(EPI)",)),
+               "VOX Cool": (("Datetime", "Time"), ("Total Import CT",))}
+    if source == "Auto":
+        matches = [k for k, (time_names, energy_names) in presets.items()
+                   if any(c in df for c in time_names) and any(c in df for c in energy_names)]
+        if len(matches) != 1:
+            raise ValueError("Không nhận diện duy nhất nguồn dữ liệu; hãy chọn ERA, VEEVOX, VOX Cool hoặc Custom")
+        source = matches[0]
+    if source in presets:
+        time_names, energy_names = presets[source]
+        time_candidates = [c for c in time_names if c in df]
+        if len(time_candidates) != 1:
+            raise ValueError(f"Cần đúng một cột thời gian trong {time_names}; tìm thấy {time_candidates}. Hãy chọn Custom.")
+        time_col = time_candidates[0]
+        candidates = [c for c in energy_names if c in df]
+        if len(candidates) != 1:
+            raise ValueError(f"Cần đúng một cột EPI trong {energy_names}; tìm thấy {candidates}. Hãy chọn Custom để chỉ định cột.")
+        epi_col = candidates[0]
+    else:
+        time_col, epi_col = time_col.strip(), epi_col.strip()
+    if time_col not in df or epi_col not in df:
+        raise ValueError(f"Thiếu cột {time_col!r} hoặc {epi_col!r}. Các cột: {list(df.columns)}")
+    return df, source, time_col, epi_col
+
+
+def parse_energy_times(column):
+    """Đọc định dạng thời gian độc lập với nguồn; ngày/tháng theo thứ tự Việt Nam."""
+    if pd.api.types.is_datetime64_any_dtype(column):
+        times = pd.to_datetime(column, errors="coerce")
+        if times.dt.tz is not None:
+            times = times.dt.tz_convert("Asia/Ho_Chi_Minh").dt.tz_localize(None)
+        return times
+    text = column.astype("string").str.strip()
+    times = pd.Series(pd.NaT, index=column.index, dtype="datetime64[ns]")
+    formats = ("%H:%M:%S %d-%m-%Y", "%Y/%m/%d %H:%M:%S",
+               "%Y-%m-%d %H:%M:%S", "%d/%m/%Y %H:%M:%S",
+               "%d-%m-%Y %H:%M:%S", "%d/%m/%Y %I:%M %p",
+               "%Y-%m-%d %H:%M:%S.%f", "%Y/%m/%d %H:%M:%S.%f")
+    for fmt in formats:
+        mask = times.isna() & text.notna()
+        if not mask.any():
+            break
+        times.loc[mask] = pd.to_datetime(text.loc[mask], format=fmt, errors="coerce")
+    # Fallback cho ISO có timezone và các định dạng khác; không coi số là timestamp.
+    mask = times.isna() & text.notna() & ~text.str.fullmatch(r"[+-]?\d+(?:\.\d+)?", na=False)
+    if mask.any():
+        def parse_one(value):
+            try:
+                stamp = pd.to_datetime(value, errors="coerce", dayfirst=not bool(re.match(r"^\d{4}[-/]", value)))
+                if pd.notna(stamp) and stamp.tzinfo is not None:
+                    stamp = stamp.tz_convert("Asia/Ho_Chi_Minh").tz_localize(None)
+                return stamp
+            except (ValueError, TypeError, OverflowError):
+                return pd.NaT
+        times.loc[mask] = text.loc[mask].map(parse_one)
+    return times
+
+
+def calc_daily_energy_from_epi(df, time_col="Time", epi_col="Điện Năng Tiêu Thụ(EPI)",
+                               tolerance_minutes=MIDNIGHT_TOLERANCE_MIN, source="Custom", return_quality=False):
+    df, source, time_col, epi_col = resolve_energy_columns(df, source, time_col, epi_col)
+    tol = float(tolerance_minutes)
+    if not 0 <= tol <= 60:
+        raise ValueError("Sai lệch cho phép phải từ 0 đến 60 phút")
+    times = parse_energy_times(df[time_col])
+    if not times.notna().any():
+        raise ValueError(f"Không đọc được thời gian trong cột {time_col!r}")
+    values = pd.to_numeric(df[epi_col].astype(str).str.strip().str.replace(",", ".", regex=False), errors="coerce")
+    energy_valid = values.ge(0) & values.lt(float("inf"))
+    if not energy_valid.any():
+        raise ValueError(f"Không có giá trị EPI hợp lệ trong cột {epi_col!r}")
+    valid_mask = times.notna() & energy_valid
+    events = []
+    def event(start, end, kind, before, after, count, action):
+        events.append({"Start Time": start, "End Time": end, "Type": kind,
+                       "EPI Before": before, "EPI After": after, "Samples": count, "Action": action})
+    for idx in range(len(df)):
+        if not valid_mask.iloc[idx]:
+            event(times.iloc[idx], times.iloc[idx], "Invalid sample", None, str(df[epi_col].iloc[idx]), 1, "Excluded")
+    valid = pd.DataFrame({"time": times[valid_mask], "epi": values[valid_mask]}).sort_values("time", kind="stable")
+    if valid.empty:
+        raise ValueError("Không có dòng nào đồng thời có thời gian và EPI hợp lệ")
+    if valid.groupby("time")["epi"].nunique().gt(1).any():
+        raise ValueError("Có timestamp trùng với EPI khác nhau; cần kiểm tra dữ liệu gốc")
+    raw = valid.drop_duplicates("time").set_index("time")["epi"]
+    clean = raw.copy()
+    ts, vals = raw.index, raw.to_numpy()
+    i = 1
+    anchor = 0
+    eps = 1e-9
+    while i < len(raw):
+        base = vals[anchor]
+        if vals[i] >= base - eps:
+            anchor = i
+            i += 1
+            continue
+        if base - vals[i] <= EPI_DROP_TOLERANCE + eps:
+            clean.iloc[i] = float("nan")
+            event(ts[i], ts[i], "Small decrease", float(base), float(vals[i]), 1, "Excluded")
+            i += 1
+            continue
+        limit = ts[i] + pd.Timedelta(minutes=EPI_CHECK_WINDOW_MIN)
+        stop = int(ts.searchsorted(limit, side="right"))
+        recovery = None
+        for j in range(i + 1, stop - EPI_RECOVERY_SAMPLES + 1):
+            seq = vals[j:j + EPI_RECOVERY_SAMPLES]
+            if all(v >= base - eps for v in seq) and all(seq[k] >= seq[k-1] - eps for k in range(1, len(seq))):
+                recovery = j
+                break
+        if recovery is not None and AUTO_CORRECT_TEMP_ERROR:
+            clean.iloc[i:recovery] = float("nan")
+            event(ts[i], ts[recovery-1], "Temporary error", float(base), float(vals[i]), recovery-i, "Excluded; recovery confirmed")
+            i = recovery
+            continue
+        seq = vals[i:stop]
+        probable = (len(seq) >= RESET_MIN_SAMPLES and ts[-1] >= limit and
+                    all(v < base - EPI_DROP_TOLERANCE - eps for v in seq) and
+                    all(seq[k] >= seq[k-1] - eps for k in range(1, len(seq))) and
+                    seq[-1] > seq[0] + eps)
+        kind = "Probable reset" if probable else "Unconfirmed anomaly"
+        event(ts[i], ts[i], kind, float(base), float(vals[i]), 1, "Flagged; not corrected")
+        anchor = i
+        i += 1
+    series = clean.dropna()
+    days = pd.date_range(times.min().normalize(), times.max().normalize(), freq="D")
+    boundaries = days.append(pd.DatetimeIndex([days[-1] + pd.Timedelta(days=1)]))
+    indices = series.index.get_indexer(boundaries, method="nearest", tolerance=pd.Timedelta(minutes=tol))
+    rows = []
+    for i, day in enumerate(days):
+        a, b = indices[i:i+2]
+        start = series.index[a] if a >= 0 else None
+        end = series.index[b] if b >= 0 else None
+        e0 = float(series.iloc[a]) if a >= 0 else None
+        e1 = float(series.iloc[b]) if b >= 0 else None
+        lo = min(day, start) if start is not None else day
+        hi = max(boundaries[i+1], end) if end is not None else boundaries[i+1]
+        relevant = [ev for ev in events if pd.notna(ev["Start Time"]) and (ev["Start Time"] < hi or (end is not None and ev["Start Time"] == end)) and ev["End Time"] >= lo]
+        resets = [ev for ev in relevant if ev["Type"] == "Probable reset"]
+        unknown = [ev for ev in relevant if ev["Type"] == "Unconfirmed anomaly"]
+        errors = sum(ev["Samples"] for ev in relevant if ev["Type"] in ("Temporary error", "Small decrease", "Invalid sample"))
+        energy = None
+        if a < 0 or b < 0:
+            status = "Missing data"
+        elif unknown:
+            status = "Unconfirmed anomaly"
+        elif resets:
+            if ALLOW_RESET_ESTIMATION and all(start < ev["Start Time"] <= end for ev in resets):
+                energy = e1 - e0 + sum(ev["EPI Before"] - ev["EPI After"] for ev in resets)
+                status = "Reset detected - Estimated"
+            else:
+                status = "Probable reset"
+        elif e1 < e0:
+            status = "EPI decrease"
+        else:
+            energy = e1 - e0
+            status = "OK" if start == day and end == boundaries[i+1] else "Approximate"
+            if errors:
+                status += " / Temporary or invalid sample"
+        rows.append({"Date": day.date(), "Start Time": start, "End Time": end,
+                     "EPI Start": e0, "EPI End": e1, "Energy (kWh)": energy,
+                     "Error samples": errors, "Reset count": len(resets), "Status": status})
+    result = pd.DataFrame(rows)
+    quality = pd.DataFrame(events, columns=["Start Time", "End Time", "Type", "EPI Before", "EPI After", "Samples", "Action"])
+    return (result, quality) if return_quality else result
+
+
+def read_daily_energy_file(path, source, sheet_name, time_col, epi_col):
+    ext = path.suffix.lower()
+    if ext == ".csv":
+        return pd.read_csv(path)
+    if ext not in (".xls", ".xlsx"):
+        raise ValueError("Chỉ hỗ trợ XLS, XLSX và CSV")
+    engine = "xlrd" if ext == ".xls" else "openpyxl"
+    try:
+        with pd.ExcelFile(path, engine=engine) as book:
+            if sheet_name.strip():
+                return book.parse(sheet_name.strip())
+            if source == "Custom":
+                return book.parse(0)
+            matches = []
+            for name in book.sheet_names:
+                head = book.parse(name, nrows=0)
+                try:
+                    resolve_energy_columns(head, source, time_col, epi_col)
+                    matches.append(name)
+                except ValueError:
+                    pass
+            if len(matches) != 1:
+                raise ValueError(f"Không tìm được duy nhất sheet dữ liệu; hãy nhập tên sheet. Các sheet: {book.sheet_names}")
+            return book.parse(matches[0])
+    except ImportError as e:
+        if ext == ".xls":
+            raise ValueError("Cần cài xlrd==2.0.2 để đọc XLS tự động") from e
+        raise
+
+
+def run_daily_energy(files, time_col, epi_col, sheet_name, tolerance_minutes, source="Auto"):
+    if not files or len(files) != 1:
+        raise gr.Error("Vui lòng chọn đúng một file dữ liệu")
+    path = Path(getattr(files[0], "name", files[0]))
+    try:
+        df = read_daily_energy_file(path, source, sheet_name, time_col, epi_col)
+        result, quality = calc_daily_energy_from_epi(df, time_col, epi_col, tolerance_minutes, source, True)
+        output = Path(tempfile.mkdtemp(prefix="daily_energy_")) / f"{path.stem}_daily_energy.xlsx"
+        with pd.ExcelWriter(output, engine="openpyxl") as writer:
+            df.to_excel(writer, sheet_name="Raw Data", index=False)
+            result.to_excel(writer, sheet_name="DailyEnergy", index=False)
+            quality.to_excel(writer, sheet_name="DataQuality", index=False)
+        return str(output)
+    except Exception as e:
+        raise gr.Error(f"Lỗi tính điện năng hàng ngày: {e}") from e
+
+
 def build_consumption_tab():
     
     gr.Markdown("### 📈 Energy Statistics")
     excel_file_consumption = gr.File(
-              label="Upload data files (.xlsx, .csv)", 
-              file_types=[".xlsx", ".csv"], # [".xlsx", ".xls", ".csv"]
+              label="Upload data files (.xlsx, .xls, .csv)", 
+              file_types=[".xlsx", ".xls", ".csv"],
               file_count="multiple"
             )
     
 
+    mode = gr.Radio(["Daily Energy Consumption", "Customer Report"],
+                    value="Daily Energy Consumption", label="Chế độ xử lý")
+    with gr.Group(visible=True) as daily_settings:
+        source = gr.Radio(["Auto", "VEEVOX", "ERA", "VOX Cool", "Custom"], value="Auto", label="Data Source")
+        with gr.Group(visible=False) as custom_settings:
+            time_col = gr.Textbox(value="Time", label="Tên cột thời gian")
+            epi_col = gr.Textbox(value="Điện Năng Tiêu Thụ(EPI)", label="Tên cột EPI")
+        source.change(lambda value: gr.update(visible=value == "Custom"), inputs=source, outputs=custom_settings)
+        sheet_name = gr.Textbox(value="", label="Tên sheet Excel (trống = tự nhận diện; Custom = sheet đầu tiên)")
+        tolerance = gr.Number(value=MIDNIGHT_TOLERANCE_MIN, minimum=0, maximum=60, label="Sai lệch mốc 00:00 (phút)")
+
     customer_option = gr.Radio(
             ["Mc Donald's", "Customer2", "Customer3"],
-            label="Chọn khách hàng"
+            label="Chọn khách hàng", visible=False
         )
     with gr.Accordion("ℹ️ Help", open=False):
         with gr.Row():
               gr.Markdown(
                 """
+                **Daily Energy Consumption:** Tính kWh từ hai mốc 00:00 liên tiếp;
+                dùng mẫu thực gần nhất trong sai lệch cho phép. Ngày thiếu mốc
+                được đánh dấu. Mẫu lỗi tạm thời được loại khỏi phép tính khi xác nhận phục hồi;
+                reset hoặc bất thường chưa rõ được cảnh báo. Xuất Raw Data, DailyEnergy, DataQuality.
+                Auto nhận diện ERA, VEEVOX và VOX Cool (Total Import CT với Time hoặc Datetime).
+                XLS được đọc tự động bằng xlrd. Không cập nhật Google Drive.
 
-
+                **Customer Report:** Giữ nguyên báo cáo 6 khung giờ và cập nhật Google Drive.
                 """,
               )
 
@@ -485,10 +733,22 @@ def build_consumption_tab():
 
     output_processed_file = gr.File(label="Download Excel")
     
+    def toggle_mode(selected):
+        daily = selected == "Daily Energy Consumption"
+        return gr.update(visible=daily), gr.update(visible=not daily)
+
+    mode.change(toggle_mode, inputs=mode, outputs=[daily_settings, customer_option])
+
+    def run_selected(files, selected, customer, time_name, epi_name, sheet, tol, data_source):
+        if selected == "Daily Energy Consumption":
+            return run_daily_energy(files, time_name, epi_name, sheet, tol, data_source)
+        if not files:
+            raise gr.Error("Vui lòng chọn file dữ liệu")
+        return run_comsumption_data(files, customer)
+
     stat_btn.click(
-        run_comsumption_data,
-        inputs=[excel_file_consumption,
-               customer_option],
+        run_selected,
+        inputs=[excel_file_consumption, mode, customer_option, time_col, epi_col, sheet_name, tolerance, source],
         outputs=[output_processed_file]
     )
     
