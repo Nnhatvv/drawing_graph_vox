@@ -1163,24 +1163,31 @@ def run_plot(config):
         plot_mode,
     )
     
-    mass_override = config["dsc_sample_mass"]
-    final_dsc_mass = mass_override if mass_override and mass_override > 0 else dsc_meta["sample_mass"]
-    plot_config["dsc_param"] = dict(
-        sample_name=dsc_meta["sample_name"],
-        sample_mass_mg=final_dsc_mass,
-        enable_exo=config["dsc_enable_exo"],
-        exo_t_min=config["dsc_exo_min"],
-        exo_t_max=config["dsc_exo_max"],
-        enable_endo=config["dsc_enable_endo"],
-        endo_t_min=config["dsc_endo_min"],
-        endo_t_max=config["dsc_endo_max"],
-        label_phase=config["label_phase"],
-        integration_dsc=config["integration_dsc"],
-        enthalpy_dsc=config["enthalpy_dsc"],
-        peak_value_dsc=config["peak_value_dsc"],
-        origin_point_dsc=config["origin_point_dsc"],
-        end_point_dsc=config["end_point_dsc"]
-    )
+    if process_mode_value == "DSC":
+        mass_override = config["dsc_sample_mass"]
+
+        final_dsc_mass = (
+            mass_override
+            if mass_override and mass_override > 0
+            else dsc_meta["sample_mass"]
+        )
+
+        plot_config["dsc_param"] = dict(
+            sample_name=dsc_meta["sample_name"],
+            sample_mass_mg=final_dsc_mass,
+            enable_exo=config["dsc_enable_exo"],
+            exo_t_min=config["dsc_exo_min"],
+            exo_t_max=config["dsc_exo_max"],
+            enable_endo=config["dsc_enable_endo"],
+            endo_t_min=config["dsc_endo_min"],
+            endo_t_max=config["dsc_endo_max"],
+            label_phase=config["label_phase"],
+            integration_dsc=config["integration_dsc"],
+            enthalpy_dsc=config["enthalpy_dsc"],
+            peak_value_dsc=config["peak_value_dsc"],
+            origin_point_dsc=config["origin_point_dsc"],
+            end_point_dsc=config["end_point_dsc"]
+        )
     # ==========================================================
     # 5️⃣ CHỌN CHẾ ĐỘ VẼ
     # ==========================================================
