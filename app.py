@@ -115,6 +115,101 @@ labels_input_setting = json.dumps(
 )
 ### Load setting
 
+# ===================== AUTO DATA DETECTION =====================
+POWER_COLUMNS = {
+    "Active Import Power", "Total Power(P)", "Công Suất(P)",
+    "Công Suất(P_5_1)", "power_consumption", "Power (kW)", "Power(kW)",
+}
+
+def column_key(name):
+    return re.sub(r"\s+", "", str(name)).casefold()
+
+
+def is_power_column(name):
+    return column_key(name) in {column_key(c) for c in POWER_COLUMNS}
+
+
+def normalize_datetime(df):
+    df = df.copy()
+    cols = {column_key(c): c for c in df.columns}
+    source = next((cols[k] for k in ("datetime", "time", "timestamp", "thờigian") if k in cols), None)
+    if source is None:
+        raise gr.Error("Không tìm thấy cột thời gian (datetime, Time, Timestamp).")
+    raw = df[source]
+    if pd.api.types.is_datetime64_any_dtype(raw):
+        parsed = pd.to_datetime(raw, errors="coerce")
+    elif pd.api.types.is_numeric_dtype(raw):
+        # Excel serial dates only; do not interpret arbitrary numbers as timestamps.
+        values = pd.to_numeric(raw, errors="coerce")
+        parsed = pd.to_datetime(values.where(values.between(20000, 80000)), unit="D", origin="1899-12-30", errors="coerce")
+    else:
+        text = raw.astype("string").str.strip()
+        parsed = pd.Series(pd.NaT, index=df.index, dtype="datetime64[ns]")
+        formats = ("%H:%M:%S %d-%m-%Y", "%H:%M:%S %d/%m/%Y",
+                   "%d/%m/%Y %I:%M %p", "%d/%m/%Y %H:%M:%S",
+                   "%d-%m-%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S",
+                   "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d")
+        for fmt in formats:
+            mask = parsed.isna() & text.notna()
+            if not mask.any():
+                break
+            parsed.loc[mask] = pd.to_datetime(text[mask], format=fmt, errors="coerce")
+        # Protect ISO year-first dates from dayfirst reinterpretation.
+        mask = parsed.isna() & text.str.match(r"^\d{4}[-/]", na=False)
+        if mask.any():
+            parsed.loc[mask] = pd.to_datetime(text[mask], format="mixed", yearfirst=True, dayfirst=False, errors="coerce")
+        mask = parsed.isna() & text.notna()
+        if mask.any():
+            parsed.loc[mask] = pd.to_datetime(text[mask], format="mixed", dayfirst=True, errors="coerce")
+    invalid = int(parsed.isna().sum())
+    if invalid == len(df):
+        raise gr.Error("Không có timestamp hợp lệ.")
+    if invalid:
+        gr.Warning(f"Bỏ {invalid} dòng có thời gian không hợp lệ.")
+    df["datetime"] = parsed
+    return df.dropna(subset=["datetime"]).reset_index(drop=True)
+
+
+def detect_plot_columns(df, labels, labels2, auto_detect=True):
+    # Match configured names ignoring case and whitespace, retain custom display names.
+    actual = {column_key(c): c for c in df.columns}
+    left = {actual[column_key(k)]: v for k, v in labels.items() if column_key(k) in actual}
+    right = {actual[column_key(k)]: v for k, v in labels2.items() if column_key(k) in actual}
+    if auto_detect:
+        for c in df.columns:
+            key = column_key(c)
+            if is_power_column(c):
+                right.setdefault(c, left.pop(c, "Công suất tiêu thụ"))
+            elif (re.fullmatch(r"sensor\d+", key) or key.startswith(("nhiệtđộ", "temperature", "temp_"))):
+                if c not in right:
+                    left.setdefault(c, f"Nhiệt độ {c}" if re.fullmatch(r"sensor\d+", key) else str(c))
+    for c in set(left) | set(right):
+        if c != "datetime" and not pd.api.types.is_numeric_dtype(df[c]):
+            df[c] = pd.to_numeric(df[c].astype("string").str.strip().str.replace(",", ".", regex=False), errors="coerce")
+    left = {c: v for c, v in left.items() if c != "datetime" and df[c].notna().any()}
+    right = {c: v for c, v in right.items() if c != "datetime" and df[c].notna().any()}
+    return left, right
+
+
+def right_axis_limits(data, mode="Auto", lower=0, upper=25):
+    if mode == "Manual":
+        if lower is None or upper is None or not math.isfinite(lower) or not math.isfinite(upper) or lower >= upper:
+            raise gr.Error("Giới hạn trục Y phải: Min phải nhỏ hơn Max và đều hữu hạn.")
+        return lower, upper
+    vals = data.to_numpy(dtype=float)
+    vals = vals[np.isfinite(vals)]
+    if not vals.size:
+        return 0, 1
+    lo, hi = min(0.0, float(vals.min())), max(0.0, float(vals.max()))
+    span = hi - lo
+    if span == 0:
+        return 0, 1
+    step_base = 10 ** math.floor(math.log10(span / 5))
+    step = next((m * step_base for m in (1, 2, 2.5, 5, 10) if m * step_base >= span / 5), 10 * step_base)
+    return (math.floor((lo - 0.05 * span) / step) * step if lo < 0 else 0,
+            math.ceil((hi + 0.05 * span) / step) * step)
+
+
 def ve_bieu_do(
     df,
     graph_title,
@@ -217,6 +312,7 @@ def ve_bieu_do(
         )
 ####### RUN PLOT ######
     
+    df = df.sort_values("datetime", kind="stable").copy()
     if is_ffill_value:
         df= df.ffill() # lấp các ô trống
         #gr.Info(f"Đã lấp ô trống {is_ffill_value}")
@@ -239,7 +335,19 @@ def ve_bieu_do(
     df_resampled["phút"] = (df_resampled.index - df_resampled.index[0]).total_seconds() / 60
     df_resampled["giờ"] = df_resampled["phút"] / 60
 
-    fig, ax1 = plt.subplots(figsize=(14, 8))
+    separate_power = comparing_sensor == "Power"
+    if separate_power:
+        if not any(is_power_column(c) and c in df_resampled.columns and df_resampled[c].notna().any() for c in labels2):
+            raise gr.Error("Chế độ Power cần ít nhất một cột công suất có dữ liệu hợp lệ.")
+        if not any(c in df_resampled.columns and df_resampled[c].notna().any() for c in labels):
+            raise gr.Error("Chế độ Power cần ít nhất một cột nhiệt độ có dữ liệu hợp lệ.")
+        fig, (ax1, power_ax) = plt.subplots(
+            2, 1, figsize=(14, 9), sharex=True,
+            gridspec_kw={"height_ratios": [2, 1]},
+            layout="constrained"
+        )
+    else:
+        fig, ax1 = plt.subplots(figsize=(14, 8))
 
     duration_hours = df_resampled["giờ"].iloc[-1]
 
@@ -261,10 +369,15 @@ def ve_bieu_do(
         ax1.xaxis.set_major_formatter(mdates.DateFormatter('%Hh %d-%m'))
         ax1.xaxis.set_major_locator(mdates.AutoDateLocator())
         plt.setp(ax1.xaxis.get_majorticklabels(), rotation=90)
+    time_ax = power_ax if separate_power else ax1
     if x_axis_title != "Default":
-      ax1.set_xlabel(x_axis_title, fontweight=fontweight_def, fontsize=front_size_label,labelpad=labelpad_x_title)
+      time_ax.set_xlabel(x_axis_title, fontweight=fontweight_def, fontsize=front_size_label,labelpad=labelpad_x_title)
     else:
-      ax1.set_xlabel(x_axis_title_default, fontweight=fontweight_def, fontsize=front_size_label,labelpad=labelpad_x_title )
+      time_ax.set_xlabel(x_axis_title_default, fontweight=fontweight_def, fontsize=front_size_label,labelpad=labelpad_x_title)
+    if separate_power:
+        ax1.tick_params(axis="x", labelbottom=False)
+        if x_time_type == "Datetime":
+            plt.setp(power_ax.get_xticklabels(), rotation=90)
 
     # -------- Plot sensors --------
 
@@ -383,7 +496,7 @@ def ve_bieu_do(
         lines_2, labels_2 = [], []
 
         if energy_cols:
-            ax2 = ax1.twinx()
+            ax2 = power_ax if separate_power else ax1.twinx()
 
             colors_ax2 = plt.cm.Dark2.colors  # 8 màu đậm, khác tab10
 
@@ -395,24 +508,30 @@ def ve_bieu_do(
                     color=colors_ax2[i % len(colors_ax2)], linewidth=2.5
                 )
 
-            if x2_axis_title=="Default":
-                if ("Active Import Power" in energy_cols) and ("Compressor" in energy_cols):
-                    # Cột "Active Import Power" có trong file dữ liệu và đã được đưa vào energy_cols
+            if not str(x2_axis_title or "").strip() or x2_axis_title == "Default":
+                has_power = any(is_power_column(c) for c in energy_cols)
+                has_other = any(not is_power_column(c) for c in energy_cols)
+                if has_power and has_other:
                     x2_axis_title = "Power (kW) and Operating Status" if language == "EN" else "Công suất (kW) và Trạng thái hoạt động"
-            
-                elif "Active Import Power" in energy_cols:
+                elif has_power:
                     x2_axis_title = "Power (kW)" if language == "EN" else "Công suất (kW)"
                 else:
                     x2_axis_title = "Operating Status" if language == "EN" else "Trạng thái hoạt động"
-                
+
             ax2.set_ylabel(x2_axis_title,  fontsize=front_size_label, fontweight=fontweight_def,labelpad=labelpad_y_title) 
                
 
             #from matplotlib.ticker import MaxNLocator
 
-            ax2.set_ylim(0 , 25)
+            ax2.set_ylim(*right_axis_limits(
+                df_resampled[energy_cols], getattr(cfg, "right_axis_mode", "Auto"),
+                getattr(cfg, "right_axis_min", 0), getattr(cfg, "right_axis_max", 25)
+            ))
             ax2.yaxis.set_major_locator(MaxNLocator(nbins='auto', prune=None, steps=[1, 2, 5, 10]))
 
+            if separate_power:
+                ax2.set_axisbelow(True)
+                ax2.grid(axis="y", linestyle="--", alpha=0.5)
             # Gộp legend
             lines_2, labels_2 = ax2.get_legend_handles_labels()
             
@@ -432,7 +551,14 @@ def ve_bieu_do(
 
         lines_1 , labels_1 = ax1.get_legend_handles_labels() # Lấy label và line ax1
         
-        if split_labels:
+        if separate_power:
+            if lines_1:
+                ax1.legend(lines_1, labels_1, loc=label_position,
+                           prop={"weight": fontweight_def, "size": front_size_legend})
+            if lines_2:
+                ax2.legend(lines_2, labels_2, loc=label_position,
+                           prop={"weight": fontweight_def, "size": front_size_legend})
+        elif split_labels:
             all_lines = lines_1 
             all_labels = labels_1
 
@@ -465,7 +591,7 @@ def ve_bieu_do(
 
 
     except Exception as e:
-      raise gr.Warning(f"Lỗi: {e}")
+      raise gr.Error(f"Lỗi: {e}")
 
        # --- VẼ THỜI GIAN OFF ---
     if off_time_mode == 1 or off_time_mode == 3: # 1 = "Tính thời gian OFF"
@@ -473,21 +599,32 @@ def ve_bieu_do(
       # 3️⃣ tính OFF từ RAW
       df_raw = df.copy()
       try:
-        off_periods = extract_off_periods(
-                df_raw,
-                power_threshold=1,
-                min_duration_min=off_time_value,
+        if separate_power:
+            # Power OFF: use measured power, not compressor state.
+            power_cols = tuple(c for c in energy_cols if is_power_column(c))
+            off_periods = extract_off_periods(
+                df_raw, power_threshold=1, min_duration_min=off_time_value,
+                power_cols=power_cols, state_cols=(),
             )
+            # Relative x coordinates use the same origin as the plotted bins.
+            annotation_df = df_raw.copy()
+            if x_time_type in ("Minutes", "Hours") and df_resampled.index[0] < df_raw.index[0]:
+                annotation_df = annotation_df.reindex(df_raw.index.union(pd.DatetimeIndex([df_resampled.index[0]])))
+        else:
+            off_periods = extract_off_periods(
+                df_raw, power_threshold=1, min_duration_min=off_time_value,
+            )
+            annotation_df = df_raw
         plot_off_time_from_raw(
-              ax=ax1,
+              ax=power_ax if separate_power else ax1,
               off_periods=off_periods,
-              df_raw=df_raw,
+              df_raw=annotation_df,
               x_time_type=x_time_type,
               off_time_position=off_time_position,
               off_time_font_size=off_time_font_size
             )
       except Exception as e:
-        raise gr.Error(f"Không tìm thấy bất kỳ cột Công suất nào")
+        raise gr.Error(f"Lỗi tính thời gian OFF: {e}")
     if off_time_mode >= 2:
           if "sensor1" in df.columns:
               temp_coll= "sensor1"
@@ -516,7 +653,7 @@ def ve_bieu_do(
       if show_executor == True:
         draw_ex(ax1, file_stub,executor_name)
     except Exception as e:
-      raise gr.Warning(f"Lỗi: {e}")
+      raise gr.Error(f"Lỗi: {e}")
 
     # =====================================================
     # TẠO TÊN FILE PNG AN TOÀN
@@ -533,8 +670,8 @@ def ve_bieu_do(
 
     img_path = f"{safe_name}.png"
 
-    plt.savefig(img_path, dpi=dpi_setting, bbox_inches="tight")
-    plt.close()
+    fig.savefig(img_path, dpi=dpi_setting, bbox_inches="tight")
+    plt.close(fig)
 
     return img_path
 
@@ -1005,20 +1142,7 @@ def run_plot(config):
       raise gr.Error("Không có dữ liệu hợp lệ sau khi đọc file")
 
     if process_mode_value != "DSC":
-        try:
-            df['datetime'] = pd.to_datetime(df['datetime'], format='mixed')
-        except Exception as e:
-            try:
-                df['datetime'] = pd.to_datetime(df['datetime'], format='%d/%m/%Y %I:%M %p')
-            except Exception as e:
-                try:
-                    df['datetime'] = pd.to_datetime(df['Time'], format='mixed')
-                except Exception as e:
-                    try:
-                        df['datetime'] = pd.to_datetime(df['Datetime'], format='mixed')
-                    except Exception as e:
-                        raise gr.Error(f"Lỗi đọc cột thời gian: {e}")
-
+        df = normalize_datetime(df)
 
     #gr.Info(f"Đang Vẽ biểu đồ")
 
@@ -1032,6 +1156,16 @@ def run_plot(config):
         raise gr.Error(f"Lỗi định dạng labels2 JSON: {e}")
 
 
+
+    if process_mode_value != "DSC":
+        labels, labels2 = detect_plot_columns(df, labels, labels2, config.get("auto_detect_columns", True))
+        if process_mode_value == "Power":
+            for c in list(labels):
+                if is_power_column(c):
+                    labels2.setdefault(c, labels.pop(c))
+            labels = {c: v for c, v in labels.items() if c not in labels2}
+        if not labels and not labels2:
+            raise gr.Error("Không tìm thấy cột nhiệt độ hoặc công suất phù hợp. Kiểm tra Sensor labels JSON.")
 
     image_paths = []
     #file_stub = os.path.splitext(os.path.basename(excel_file.name))[0]
@@ -1163,6 +1297,14 @@ def run_plot(config):
         plot_mode,
     )
     
+    plot_config.update(
+        right_axis_mode=config.get("right_axis_mode", "Auto"),
+        right_axis_min=config.get("right_axis_min", 0),
+        right_axis_max=config.get("right_axis_max", 25),
+    )
+    if plot_config["right_axis_mode"] == "Manual":
+        right_axis_limits(pd.DataFrame(), "Manual", plot_config["right_axis_min"], plot_config["right_axis_max"])
+
     if process_mode_value == "DSC":
         mass_override = config["dsc_sample_mass"]
 
@@ -1203,7 +1345,9 @@ def run_plot(config):
     # 2 = ABOVE TEMP
     # 3 = cả hai
 
-    if process_mode_value not in ["Laboratory", "AI", "DSC"]:
+    if process_mode_value == "Power":
+        off_time_mode = 1 if off_time_check else 0
+    elif process_mode_value not in ["Laboratory", "AI", "DSC"]:
         if off_time_check and above_temp_time_check:
             off_time_mode = 3
 
@@ -1456,7 +1600,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                                   minimum=0,
                                   value=5)
             process_mode = gr.Radio(
-            ["Laboratory", "VOX Cool", "VEEVOX","IoT","AI"],
+            ["Laboratory", "VOX Cool", "VEEVOX", "IoT", "Power", "AI"],
             value=process_mode_setting,
             label="Chế độ xử lý dữ liệu"
         )
@@ -1499,8 +1643,8 @@ with gr.Blocks(title="Thermal Experiment Plotter"
           value=labels_input_setting
     )   
 
-        off_time_check = gr.Checkbox(label="Tính thời gian OFF (Không áp dụng cho Laboratory và ngoài Datetime)", value=True)
-        above_temp_time_check = gr.Checkbox(label="Tính thời gian Nhiệt độ trên ngưỡng (Không áp dụng cho Laboratory)", value=False)
+        off_time_check = gr.Checkbox(label="Tính thời gian OFF (Power: công suất < 1 kW; không áp dụng cho Laboratory)", value=True)
+        above_temp_time_check = gr.Checkbox(label="Tính thời gian Nhiệt độ trên ngưỡng (Không áp dụng cho Laboratory, Power)", value=False)
         save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
         show_executor = gr.Checkbox(label="Hiển thị người thực hiện", value=show_executor_setting)
         line_style = gr.Checkbox(label="Line style", value=False)
@@ -1524,6 +1668,12 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                 split_labels = gr.Checkbox(label="Chia đôi labels", value=False)
                 is_ffill_value = gr.Checkbox(label="Lấp ô dữ liệu trống", value=True)
                 is_only_ai_label_value = gr.Checkbox(label="Chỉ vẽ label AI", value=True)
+
+            auto_detect_columns = gr.Checkbox(label="Tự động nhận diện cột nhiệt độ và công suất", value=True)
+            with gr.Row():
+                right_axis_mode = gr.Radio(["Auto", "Manual"], value="Auto", label="Giới hạn trục Y phải")
+                right_axis_min = gr.Number(value=0, label="Y phải Min (Manual)")
+                right_axis_max = gr.Number(value=25, label="Y phải Max (Manual)")
 
             with gr.Row("Labels Setting"):
                 title_graph_size = gr.Number(
@@ -1684,6 +1834,10 @@ with gr.Blocks(title="Thermal Experiment Plotter"
             "save_ppt": save_ppt,
             "labels_input": labels_input,
             "labels2_input": labels2_input,
+            "auto_detect_columns": auto_detect_columns,
+            "right_axis_mode": right_axis_mode,
+            "right_axis_min": right_axis_min,
+            "right_axis_max": right_axis_max,
             "x_axis_title": x_axis_title,
             "y_axis_title": y_axis_title,
             "x2_axis_title": x2_axis_title,
