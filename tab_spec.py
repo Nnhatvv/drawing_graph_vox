@@ -92,7 +92,7 @@ def build_spec_tab(normalize, plotter, font_builder, config_builder, detect_colu
     gr.Markdown("Đổi tên hiển thị theo tên cột gốc, giống tab Plot Thermal Data. Ví dụ: `{\"sensor3\": \"PCM center\", \"sensor8\": \"Ambient\"}`. Nhãn không đổi tên cột Excel.")
     status = gr.Markdown()
     with gr.Row():
-        mean = gr.Number(value=0, minimum=0, label="Mean time (minutes; 0 = raw)")
+        mean = gr.Number(value=5, minimum=0, label="Mean time (minutes; 0 = raw)")
         scale = gr.Number(value=5, minimum=0.1, label="Temperature scale (°C)")
         x_type = gr.Radio(["Minutes", "Hours"], value="Hours", label="X-axis time format")
     break_line = gr.Checkbox(label="Hide connecting line between charging and discharging", value=False)
