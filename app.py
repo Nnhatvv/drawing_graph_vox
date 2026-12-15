@@ -1903,6 +1903,10 @@ with gr.Blocks(title="Thermal Experiment Plotter"
         )
 
         
+      with gr.Tab("SPEC"):
+        from tab_spec import build_spec_tab
+        build_spec_tab(normalize_datetime, ve_bieu_do, build_font_config, build_plot_config, detect_plot_columns)
+
       # ===== TAB 2 =====
       with gr.Tab("📈 Analyst"):
         build_stats_tab()
