@@ -327,7 +327,17 @@ def ve_bieu_do(
     df = df.set_index("datetime")
 
 
-    if mean_time == 0:
+    spec_boundary = config.get("spec_boundary")
+    if spec_boundary is not None:
+        # Average each phase independently, never blend measurements at the join.
+        parts = [df.loc[df.index < spec_boundary], df.loc[df.index >= spec_boundary]]
+        if mean_time:
+            parts = [p.resample(pd.Timedelta(minutes=mean_time), origin="start").mean(numeric_only=True)
+                     for p in parts if not p.empty]
+        df_resampled = pd.concat(parts)
+    elif config.get("spec_preview") and mean_time:
+        df_resampled = df.resample(pd.Timedelta(minutes=mean_time), origin="start").mean(numeric_only=True)
+    elif mean_time == 0:
       df_resampled = df
     else:
       df_resampled = df.resample(f"{mean_time}min").mean(numeric_only=True)
@@ -402,27 +412,24 @@ def ve_bieu_do(
     except Exception as e:
         raise gr.Error(f"Lỗi định dạng Marker list: {e}")
 
+    def plot_sensor(sensor, i, **style):
+        if spec_boundary is not None and config.get("spec_break_line"):
+            first = df_resampled.index < spec_boundary
+            for mask, label in ((first, labels.get(sensor, sensor)), (~first, "_nolegend_")):
+                ax1.plot(x_data[mask], df_resampled.loc[mask, sensor], label=label,
+                         color=f"C{i}", linewidth=plot_graph_width_def, **style)
+        else:
+            ax1.plot(x_data, df_resampled[sensor], label=labels.get(sensor, sensor),
+                     color=f"C{i}", linewidth=plot_graph_width_def, **style)
+
     try:
       if line_style_enable == True:
         for i, sensor in enumerate(plot_sensors):
-            ax1.plot(
-                x_data,
-                df_resampled[sensor],
-                label=labels.get(sensor, sensor),
-                color=f"C{i}",
-                linestyle=LINESTYLES[i % len(LINESTYLES)],
-                marker=MARKERS[i % len(MARKERS)],
-                linewidth=plot_graph_width_def
-            )
+            plot_sensor(sensor, i, linestyle=LINESTYLES[i % len(LINESTYLES)],
+                        marker=MARKERS[i % len(MARKERS)])
       else:
         for i, sensor in enumerate(plot_sensors):
-            ax1.plot(
-                x_data,
-                df_resampled[sensor],
-                label=labels.get(sensor, sensor),
-                color=f"C{i}",
-                linewidth=plot_graph_width_def
-            )
+            plot_sensor(sensor, i)
     except Exception as e:
       raise gr.Error(f"Lỗi style: {e}")
 
@@ -668,7 +675,22 @@ def ve_bieu_do(
         safe_name = re.sub(r'[\\/*?:"<>|]', "-", clean_title)
         safe_name = re.sub(r'\s+', ' ', safe_name).strip()
 
-    img_path = f"{safe_name}.png"
+    if config.get("spec_preview"):
+        divisor = 60 if x_time_type == "Hours" else 1
+        end = (df.index[-1] - df.index[0]).total_seconds() / 60 / divisor
+        cut = config.get("spec_cut_minutes")
+        if cut is not None:
+            cut = min(max(float(cut) / divisor, 0), end)
+            ax1.axvline(cut, color="red", linestyle="--", linewidth=1.5)
+            if cut < end:
+                ax1.axvspan(cut, end, color="red", alpha=.1)
+        if end > 0:
+            ax1.set_xlim(0, end)
+        fig.tight_layout()
+        plt.close(fig)
+        return fig
+
+    img_path = config.get("output_path") or f"{safe_name}.png"
 
     fig.savefig(img_path, dpi=dpi_setting, bbox_inches="tight")
     plt.close(fig)
@@ -1903,6 +1925,10 @@ with gr.Blocks(title="Thermal Experiment Plotter"
         )
 
         
+      with gr.Tab("SPEC"):
+        from tab_spec import build_spec_tab
+        build_spec_tab(normalize_datetime, ve_bieu_do, build_font_config, build_plot_config, detect_plot_columns, labels_input_setting)
+
       # ===== TAB 2 =====
       with gr.Tab("📈 Analyst"):
         build_stats_tab()
