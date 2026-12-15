@@ -668,7 +668,7 @@ def ve_bieu_do(
         safe_name = re.sub(r'[\\/*?:"<>|]', "-", clean_title)
         safe_name = re.sub(r'\s+', ' ', safe_name).strip()
 
-    img_path = f"{safe_name}.png"
+    img_path = config.get("output_path") or f"{safe_name}.png"
 
     fig.savefig(img_path, dpi=dpi_setting, bbox_inches="tight")
     plt.close(fig)
