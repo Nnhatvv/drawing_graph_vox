@@ -86,11 +86,11 @@ def build_spec_tab(normalize, plotter, font_builder, config_builder, detect_colu
     with gr.Row():
         with gr.Column():
             a_file = gr.File(label="Charging file", file_types=[".xlsx", ".xls", ".xlsm", ".csv"])
-            a_end = gr.Number(label="Charging end (minutes)", minimum=0)
+            a_end = gr.Slider(0, 1, value=0, step=0.001, label="Charging end (minutes)")
             a_plot = gr.Plot(label="Charging preview")
         with gr.Column():
             b_file = gr.File(label="Discharging file", file_types=[".xlsx", ".xls", ".xlsm", ".csv"])
-            b_end = gr.Number(label="Discharging end (minutes)", minimum=0)
+            b_end = gr.Slider(0, 1, value=0, step=0.001, label="Discharging end (minutes)")
             b_plot = gr.Plot(label="Discharging preview")
     sensors = gr.CheckboxGroup(label="Common sensors")
     status = gr.Markdown()
@@ -122,7 +122,7 @@ def build_spec_tab(normalize, plotter, font_builder, config_builder, detect_colu
             unmatched = sorted(set(ac) ^ set(bc))
             if unmatched:
                 msg += " | Không khớp (không nối): " + ", ".join(unmatched)
-        return a, b, ae, be, gr.update(choices=common, value=common), preview(a, ae, common), preview(b, be, common), msg, None, None, None
+        return a, b, gr.update(maximum=max(ae or 0, 0.001), value=ae or 0), gr.update(maximum=max(be or 0, 0.001), value=be or 0), gr.update(choices=common, value=common), preview(a, ae, common), preview(b, be, common), msg, None, None, None
 
     for file in (a_file, b_file):
         file.change(load_both, [a_file,b_file], [a_state,b_state,a_end,b_end,sensors,a_plot,b_plot,status,chart,png,excel])
