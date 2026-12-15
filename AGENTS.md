@@ -40,12 +40,12 @@ Do not move or reuse published release tags. Preserve the existing application v
 
 GitHub is the source of truth. The target Space is `duongduong12/drawing_graph_vox`.
 
-The agreed target policy is automatic deployment of official SemVer Git tags, rather than every push to main. Deploy the exact tagged commit. Use GitHub Actions and the repository secret `HF_TOKEN`. Never commit credentials or expose them in logs. Avoid force-pushing the Space; investigate divergent history before deployment.
+Automatic deployment is triggered by stable SemVer Git tags (vMAJOR.MINOR.PATCH), rather than pushes to main. Manual dispatch requires an existing stable release tag. The tagged commit must belong to main history. Deploy the exact tagged commit. Use GitHub Actions and the repository secret `HF_TOKEN`. Never commit credentials or expose them in logs. Avoid force-pushing the Space; investigate divergent history before deployment.
 
-## 5. Implementation status at policy adoption
+## 5. Implementation status
 
 - Application version: v1.13.0 (documented in README and release merge commit).
-- Existing GitHub Actions workflow: deploys on main pushes and manual dispatch.
-- Tag-triggered deployment, Git tag / GitHub Release for v1.13.0, and web UI version display are agreed but not yet implemented or verified.
+- GitHub Actions workflow: stable SemVer tag pushes and manual dispatch with an existing release tag. Configuration implemented; live deployment not yet verified.
+- Git tag / GitHub Release for v1.13.0 and web UI version display remain pending.
 
-This document records the agreed policy; it does not itself implement those pending changes.
+Keep this status synchronized as pending changes are implemented.
