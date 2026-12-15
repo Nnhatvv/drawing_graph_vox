@@ -149,9 +149,8 @@ def build_spec_tab(normalize, plotter, font_builder, config_builder, detect_colu
         merged.to_excel(out,index=False)
         fonts = font_builder(20,16,16,2,"bold","Arial","",False,False,[None],[None],16,16,0,300,False)
         cfg = config_builder({c:c for c in cols},{},"Hours",mean_time,"best",-999,-999,temp_scale,"Default","Default","Default","SPEC",0,"best",12,0,"best",12,"Laboratory",False,{},fonts,"EN","SPEC")
-        # Unique name prevents simultaneous SPEC renders from overwriting one another.
+        cfg["output_path"] = str(folder / "render.png")
         path = Path(plotter(merged,"","SPEC",0,cfg))
-        # Legacy renderer names blank titles by timestamp; move result into isolated directory.
         dest = folder / ("SPEC_" + uuid.uuid4().hex[:8] + ".png")
         path.replace(dest)
         summary = f"Charging: {len(a)} mẫu | Discharging: {len(b)} mẫu | Total: {len(merged)} mẫu"
