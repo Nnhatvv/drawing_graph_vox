@@ -38,6 +38,7 @@ from tab_processed_data import build_stats_tab
 from tab_consumption_data import build_consumption_tab
 from tab_graph_cost import build_graph_cost_tab
 from tab_dsc import build_dsc_tab
+from tab_help import build_help_tab, build_quick_help
 
 #install_dependencies()
 BLYNK_TOKEN_API = get_secrets()
@@ -1603,6 +1604,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
     with gr.Tabs():
       # ===== TAB 1 =====
       with gr.Tab("📊 Plot Thermal Data"):
+        build_quick_help("plot")
         with gr.Row():
             #excel_file = gr.File(label="Upload Excel (.xlsx)")
             excel_file = gr.File(
@@ -1925,7 +1927,8 @@ with gr.Blocks(title="Thermal Experiment Plotter"
         )
 
         
-      with gr.Tab("SPEC"):
+      with gr.Tab("🌡️ T-history"):
+        build_quick_help("spec")
         from tab_spec import build_spec_tab
         build_spec_tab(normalize_datetime, ve_bieu_do, build_font_config, build_plot_config, detect_plot_columns, labels_input_setting)
 
@@ -1944,6 +1947,9 @@ with gr.Blocks(title="Thermal Experiment Plotter"
       except:
             print("No graph cost tab")
       with gr.Tab("🔬 DSC Analysis"):
+          build_quick_help("dsc")
           build_dsc_tab(show_executor_setting=show_executor_setting)
+      with gr.Tab("📖 Help"):
+          build_help_tab()
 
 demo.launch() 
