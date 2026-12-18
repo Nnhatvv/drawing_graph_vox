@@ -23,7 +23,7 @@ GUIDES = (
 QUICK_GUIDES = {
     "plot": "1. Upload Excel có thời gian và cảm biến.\n2. Chọn chế độ, đơn vị X và Mean time.\n3. Kiểm tra nhãn JSON, tên người thực hiện và nhấn Run.\n4. Tải PNG/ZIP hoặc Excel; bật Export PowerPoint trước khi chạy nếu cần PPTX.",
     "spec": "1. Tải hai file Charging/Discharging.\n2. Chọn cảm biến chung và kéo điểm kết thúc từng giai đoạn (phút).\n3. Vùng đỏ bị loại bỏ; mỗi giai đoạn cần ít nhất hai mẫu.\n4. Nhấn Run T-history, tải PNG và Excel nối.",
-    "dsc": "1. Upload file DSC/STA hoặc Excel.\n2. Chọn các segment cần vẽ. Nhập Enthalpy (J/g) lớn hơn 0 nếu phân tích đỉnh, và khối lượng mẫu thực.\n3. Chọn segment Exo/Endo nếu cần phân tích đỉnh, rồi nhấn Run DSC Plot.\n4. Kiểm tra biểu đồ và tải PNG.",
+    "dsc": "1. Upload file DSC/STA hoặc Excel.\n2. Chọn các segment cần vẽ. Nhập Enthalpy (J/g) lớn hơn 0 nếu phân tích đỉnh, và khối lượng mẫu thực.\n3. Chọn segment Exo/Endo nếu cần phân tích đỉnh, rồi nhấn Run DSC Plot.\n4. Nếu để cả Temp Min/Max bằng 0, kiểm tra cảnh báo và khoảng tự động trước khi tải PNG; Enthalpy nhập tay không xác nhận các thông số peak.",
 }
 
 

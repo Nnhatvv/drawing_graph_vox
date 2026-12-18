@@ -1600,7 +1600,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
                #          margin: auto;
                #      } """
     
-    gr.Markdown("## 📊 Thermal Experiment Visualization - VOX Cool")
+    gr.Markdown("## 📊 Thermal Experiment Visualization - VOX Cool · v1.14.1")
     with gr.Tabs():
       # ===== TAB 1 =====
       with gr.Tab("📊 Plot Thermal Data"):

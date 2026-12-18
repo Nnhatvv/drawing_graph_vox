@@ -64,12 +64,57 @@ class DSCSegmentTests(unittest.TestCase):
             render([self.sta], ["2"], endo="2")
 
     def test_repeated_reversing_temperature_slope(self):
-        temp = np.array([0, 1, 2, 1, 2, 3, 3, 4, 5, 4, 5, 6,
-                         7, 8, 8, 9, 8, 9, 10, 11, 12], dtype=float)
-        values = -(temp - 5) ** 2
+        temp = np.linspace(-20, 30, 501)
+        temp = np.repeat(temp, 2)
+        temp[20:24] = temp[20:24][::-1]
+        values = -10 * np.exp(-((temp - 5) / 3) ** 2)
         with np.errstate(divide="raise", invalid="raise"):
             bounds = dsc.auto_find_integration_bounds(temp, values)
-        self.assertTrue(np.isfinite(bounds).all())
+        self.assertLess(bounds[0], 0)
+        self.assertGreater(bounds[1], 10)
+
+    def test_auto_bounds_asymmetric_sloped_and_reversed(self):
+        x = np.linspace(-30, 50, 1601)
+        baseline = 0.02 * x + 0.3
+        peak = 10 * np.exp(-((x - 8) / np.where(x < 8, 6, 3)) ** 2)
+        for mode, sign in (("endo", -1), ("exo", 1)):
+            y = baseline + sign * peak
+            lo, hi = dsc.auto_find_integration_bounds(x, y, mode)
+            self.assertLess(lo, -2)
+            self.assertGreater(hi, 13)
+            self.assertLess(hi - lo, 35)
+            self.assertEqual((lo, hi), dsc.auto_find_integration_bounds(x[::-1], y[::-1], mode))
+
+    def test_multi_lobe_and_noise(self):
+        x = np.linspace(-30, 50, 1601)
+        y = -8 * np.exp(-((x - 2) / 3) ** 2) - 10 * np.exp(-((x - 7) / 3) ** 2)
+        y += np.random.default_rng(42).normal(0, 0.02, len(x))
+        lo, hi = dsc.auto_find_integration_bounds(x, y)
+        self.assertLess(lo, -3)
+        self.assertGreater(hi, 12)
+
+    def test_flat_and_truncated_peak_rejected(self):
+        x = np.linspace(-30, 50, 1601)
+        for y in (0.02 * x, 0.02 * x - 10 * np.exp(-((x - 49) / 4) ** 2)):
+            with self.assertRaises(ValueError):
+                dsc.auto_find_integration_bounds(x, y)
+
+    def test_manual_bounds_and_auto_warning(self):
+        x = np.linspace(-20, 30, 501)
+        path = self.root / "peak.xlsx"
+        pd.DataFrame({"Temperature": x, "DSC_mW": -10 * np.exp(-((x - 5) / 3) ** 2),
+                      "Time_min": np.arange(len(x)) / 60}).to_excel(path, index=False)
+        with patch.object(gr, "Warning") as warn:
+            gallery, outputs = render([path], [dsc.ALL_DATA], endo=dsc.ALL_DATA, enthalpy=345)
+            self.assertTrue(any("Cần kiểm tra lại" in call.args[0] for call in warn.call_args_list))
+        import shutil
+        shutil.rmtree(Path(outputs[0]).parent)
+        df, *_ = dsc.read_dsc_file(path)
+        _, bounds, automatic = dsc.resolve_dsc_peak(df, 0, 12, "endo", 1)
+        self.assertEqual(bounds, (0, 12))
+        self.assertFalse(automatic)
+        with self.assertRaises(gr.Error):
+            dsc.resolve_dsc_peak(df, 10, 2, "endo", 1)
 
     def test_png_only_independent_curves_and_unique_paths(self):
         captured = []

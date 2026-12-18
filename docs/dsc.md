@@ -25,7 +25,8 @@ Ví dụ một phép thử ba giai đoạn có thể có Segment 0 (gia nhiệt 
 - Enthalpy (J/g): bắt buộc nhập tay giá trị lớn hơn 0 khi bật phân tích đỉnh. Dùng kết quả thực nghiệm đã xác nhận; với file mẫu có thể nhập 100 để thử giao diện, không phải kết quả đo thật.
 - Sample Mass (mg): nhập khối lượng thực; 0 đọc từ file STA nếu có. Với Excel/dữ liệu không có khối lượng, mã có mặc định 1 mg; nên nhập chính xác để tránh sai diễn giải. Mẫu giả lập dùng 10 mg.
 - Label for Phase: nhãn bổ sung cho đường thu nhiệt.
-- Exo/Endo Temp Min/Max: cả hai bằng 0 để tự động hoặc chọn khoảng chuyển pha; với mẫu chọn Endo -5 đến 15°C.
+- Exo/Endo Temp Min/Max: cả hai bằng 0 để tự động; nếu nhập tay, Min phải nhỏ hơn Max (có thể nhập 0°C làm một giới hạn). Tự động nhận diện peak thu/tỏa nhiệt, đường cơ sở có độ dốc và vùng tín hiệu ổn định hai phía; không dừng ở đáy peak chỉ vì độ dốc nhỏ. Làm mượt chỉ dùng để dò giới hạn; tích phân vẫn dùng dữ liệu đo theo thời gian.
+- Nếu chỉ nhập Enthalpy và để giới hạn tự động, web cảnh báo cần kiểm tra lại, hiển thị khoảng nhiệt độ đề xuất khi vẽ. Enthalpy nhập tay không xác nhận Integration, Peak Value, Origin Point hoặc End Point. Nếu không nhận diện được vùng ổn định hai phía, web yêu cầu nhập tay thay vì dùng toàn bộ segment hoặc một khoảng rất hẹp. Với peak chồng lấn, nền cong hoặc thiếu một phần peak, luôn kiểm tra thủ công.
 
 ### 3. Tùy chỉnh và xuất ảnh
 
