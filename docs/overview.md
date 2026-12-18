@@ -5,11 +5,11 @@
 | Tab | Khi nào sử dụng | Kết quả |
 |---|---|---|
 | Plot Thermal Data | Vẽ nhiệt độ, công suất, so sánh cảm biến | PNG/ZIP, Excel, PPTX tùy chọn |
-| SPEC | Ghép hai giai đoạn sạc và xả, xem trước vùng cắt | PNG, Excel nối |
+| T-history | Ghép hai giai đoạn sạc và xả, xem trước vùng cắt | PNG, Excel nối |
 | Analyst | Kiểm tra, cắt, ghép, thống kê dữ liệu | Excel |
 | Energy | Tính kWh theo ngày hoặc báo cáo khách hàng | Excel; Customer Report cập nhật Drive |
 | Graph Cost | Vẽ so sánh dòng tiền chiết khấu tích lũy 10 năm | PNG |
-| DSC Analysis | Vẽ đường DSC và đánh dấu đỉnh chuyển pha | PNG/ZIP, Excel, PPTX tùy chọn |
+| DSC Analysis | Chọn segment, vẽ DSC và tùy chọn phân tích đỉnh | PNG |
 
 ### Quy trình chung
 
