@@ -26,12 +26,12 @@ Nhiệt độ tính bằng °C; công suất phải là kW khi dùng chế độ
 ### 3. Thao tác vẽ
 
 1. Upload file; chọn Laboratory hoặc Power cho thermal.xlsx.
-2. Row start discharging: 0 dùng toàn bộ file với tiêu đề Charging; 1 dùng toàn bộ file với tiêu đề Discharging. Giá trị lớn hơn 1 hiện chỉ giữ phần đầu trước vị trí đó; dùng SPEC riêng nếu cần ghép sạc/xả.
+2. Row start discharging: 0 dùng toàn bộ file với tiêu đề Charging; 1 dùng toàn bộ file với tiêu đề Discharging. Giá trị lớn hơn 1 hiện chỉ giữ phần đầu trước vị trí đó; dùng tab T-history nếu cần ghép sạc/xả.
 3. X-axis time format: Minutes/Hours là thời gian tương đối từ đầu dữ liệu; Datetime hiển thị thời điểm thực.
 4. Mean time (Minutes): 5 lấy trung bình từng khoảng 5 phút; 0 giữ mẫu gốc. Trung bình có thể làm giảm đỉnh ngắn.
 5. Temp Min/Max Limit: -999 tự động; Temperature Scale đặt bước chia nhiệt độ.
 6. Nhập tiêu đề, tên người thực hiện hoặc bỏ chọn Hiển thị người thực hiện.
-7. Chọn chế độ vẽ: Vẽ cả file, Vẽ Theo ngày, Vẽ cả hai, Vẽ theo số giờ đầu (nhập số giờ muốn cắt), AI (phân đoạn theo Mode), SPEC (chế độ cũ; ưu tiên tab SPEC riêng).
+7. Chọn chế độ vẽ: Vẽ cả file, Vẽ Theo ngày, Vẽ cả hai, Vẽ theo số giờ đầu (nhập số giờ muốn cắt), AI (phân đoạn theo Mode), SPEC (chế độ cũ; ưu tiên tab T-history).
 8. Kiểm tra Sensor labels và các tùy chọn, nhấn Run.
 
 ### 4. Nhãn và tùy chỉnh
