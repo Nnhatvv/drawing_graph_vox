@@ -9,6 +9,7 @@ import pandas as pd
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MultipleLocator
+from scipy.signal import savgol_filter
 
 from generator import draw_ex
 
@@ -45,45 +46,126 @@ def parse_sta_txt_to_df(filepath: str):
     return df, sample_name, sample_mass
 
 
-def auto_find_integration_bounds(t_arr, dsc_arr, mode="endo", slope_threshold=0.03):
-    """Tự động quét 2 bên đỉnh peak để tìm nhiệt độ Min/Max vùng tích phân."""
-    if len(dsc_arr) < 20:
-        return float(np.min(t_arr)), float(np.max(t_arr))
+def auto_find_integration_bounds(t_arr, dsc_arr, mode="endo"):
+    """Detect a peak's two baseline shoulders on a uniform temperature grid.
 
-    is_descending = t_arr[0] > t_arr[-1]
-    t_work = t_arr[::-1] if is_descending else t_arr
-    dsc_work = dsc_arr[::-1] if is_descending else dsc_arr
+    Detection alone uses the smoothed, temperature-sorted signal. Integration
+    still uses the original time-ordered measurements, including repeated
+    temperatures. Raise rather than manufacture bounds if either shoulder
+    cannot be identified.
+    """
+    if mode not in ("endo", "exo"):
+        raise ValueError("Loại peak không hợp lệ.")
+    t = np.asarray(t_arr, dtype=float)
+    y = np.asarray(dsc_arr, dtype=float)
+    valid = np.isfinite(t) & np.isfinite(y)
+    grouped = pd.DataFrame({"temp": t[valid], "signal": y[valid]}).groupby("temp")["signal"].median()
+    if len(grouped) < 20:
+        raise ValueError("Không đủ nhiệt độ phân biệt để tự xác định vùng tích phân.")
+    x = grouped.index.to_numpy()
+    span = x[-1] - x[0]
+    # Equal temperature spacing prevents repeated samples from dominating the
+    # fit; cap the grid size and scale smoothing to temperature, not row count.
+    n = min(5001, 4 * len(x), max(41, int(span / 0.05) + 1))
+    grid = np.linspace(x[0], x[-1], n)
+    step = grid[1] - grid[0]
+    signal = np.interp(grid, x, grouped.to_numpy()) * (1 if mode == "exo" else -1)
+    window = min(n if n % 2 else n - 1, max(5, 2 * int(0.45 / step / 2) + 1))
+    smooth = savgol_filter(signal, window, 2)
 
-    y_smooth = pd.Series(dsc_work).rolling(window=10, min_periods=1, center=True).mean().values
-    peak_idx = int(np.argmin(y_smooth)) if mode == "endo" else int(np.argmax(y_smooth))
+    # Robust representative points away from the ends (initial/final ramp
+    # transients). A sloped baseline is allowed.
+    fraction = np.linspace(0, 1, n)
+    left = (fraction >= 0.05) & (fraction <= 0.15)
+    right = (fraction >= 0.85) & (fraction <= 0.95)
+    xl, xr = np.median(grid[left]), np.median(grid[right])
+    yl, yr = np.median(smooth[left]), np.median(smooth[right])
+    baseline = yl + (yr - yl) * (grid - xl) / (xr - xl)
+    residual = smooth - baseline
+    peak = int(np.argmax(residual))
+    height = float(residual[peak])
+    raw_noise = np.diff(signal)
+    noise = 1.4826 * np.median(np.abs(raw_noise - np.median(raw_noise))) / np.sqrt(2)
+    if height <= max(8 * noise, np.finfo(float).eps * max(1, np.max(np.abs(signal))) * 100):
+        raise ValueError("Không phát hiện peak nổi bật so với nhiễu/baseline.")
 
-    # Temperature can repeat or briefly reverse within a heating/cooling
-    # segment. Use a sorted unique temperature grid for slope estimation only;
-    # keep the original measurement order for peak search and integration.
-    slope_grid = pd.DataFrame({"temperature": t_work, "dsc": y_smooth})
-    slope_grid = slope_grid.groupby("temperature", sort=True)["dsc"].mean()
-    t_u = slope_grid.index.to_numpy()
-    y_u = slope_grid.to_numpy()
+    # Refine each shoulder independently: the two sides can have different
+    # steady heat flows (or baseline slopes). First locate low-amplitude,
+    # locally stable windows near the dominant peak, then fit their medians.
+    stable = max(3, int(np.ceil(min(0.6, 0.025 * span) / step)))
+    def scan(direction, values, tolerance, max_variation=None):
+        for j in range(peak + direction, -1 if direction < 0 else n, direction):
+            end = j + direction * (stable - 1)
+            if not 0 <= end < n:
+                break
+            indices = np.arange(j, end + direction, direction)
+            if np.all(np.abs(values[indices]) <= tolerance):
+                if max_variation is None or np.ptp(smooth[indices]) <= max_variation:
+                    return end, indices
+        return None, None
 
-    if len(t_u) < 5:
-        return float(np.min(t_arr)), float(np.max(t_arr))
+    _, left_shoulder = scan(-1, residual, 0.06 * height, 0.012 * height)
+    _, right_shoulder = scan(1, residual, 0.06 * height, 0.012 * height)
+    local_bounds = None
+    if left_shoulder is not None and right_shoulder is not None:
+        # Move farther into the shoulders before fitting, so the low-amplitude
+        # tail of the transition does not bias the baseline toward the peak.
+        margin = max(stable, int(np.ceil(min(1.0, 0.04 * span) / step)))
+        if left_shoulder.min() >= margin and right_shoulder.max() + margin < n:
+            outer_left, outer_right = left_shoulder - margin, right_shoulder + margin
+            if np.ptp(smooth[outer_left]) <= 0.012 * height and np.ptp(smooth[outer_right]) <= 0.012 * height:
+                left_shoulder, right_shoulder = outer_left, outer_right
+        local_bounds = (int(left_shoulder.min()), int(right_shoulder.max()))
+        xl, xr = np.median(grid[left_shoulder]), np.median(grid[right_shoulder])
+        yl, yr = np.median(smooth[left_shoulder]), np.median(smooth[right_shoulder])
+        refined = yl + (yr - yl) * (grid - xl) / (xr - xl)
+        # A local baseline can be offset from the global baseline.
+        residual = smooth - refined
+        height = float(residual[peak])
 
-    grad = np.gradient(y_u, t_u)
-    grad_full = np.interp(t_work, t_u, grad)
+    # Require a sustained return to the baseline, not just a flat point
+    # (the apex and shoulders of a multi-lobed peak may also have zero slope).
+    tolerance = max(0.01 * height, 4 * noise)
+    if height <= 0 or tolerance >= 0.2 * height:
+        raise ValueError("Tín hiệu nhiễu quá lớn để xác định giới hạn tin cậy.")
+    def find_shoulder(direction):
+        outer, _ = scan(direction, residual, tolerance, max(0.012 * height, 4 * noise))
+        return outer
 
-    left_idx = 0
-    for i in range(peak_idx, 0, -1):
-        if abs(grad_full[i]) < slope_threshold:
-            left_idx = max(0, i - 5)
-            break
+    lo, hi = find_shoulder(-1), find_shoulder(1)
+    if lo is None or hi is None:
+        if local_bounds is None:
+            raise ValueError("Không tìm được baseline ổn định ở cả hai phía peak.")
+        # The shoulders may be curved (e.g., crystallization with recalescence).
+        # Use the independently located local windows if the line fit cannot
+        # satisfy the stricter threshold on both sides.
+        lo, hi = local_bounds
+    if local_bounds is not None:
+        lo, hi = min(lo, local_bounds[0]), max(hi, local_bounds[1])
+    # Report actual observed temperatures, outward from the detected shoulders.
+    lower = x[max(0, np.searchsorted(x, grid[lo], side="right") - 1)]
+    upper = x[min(len(x) - 1, np.searchsorted(x, grid[hi], side="left"))]
+    if not lower < grid[peak] < upper:
+        raise ValueError("Khoảng tích phân tự động không hợp lệ.")
+    return float(lower), float(upper)
 
-    right_idx = len(t_work) - 1
-    for i in range(peak_idx, len(t_work)):
-        if abs(grad_full[i]) < slope_threshold:
-            right_idx = min(len(t_work) - 1, i + 5)
-            break
 
-    return float(t_work[left_idx]), float(t_work[right_idx])
+def resolve_dsc_peak(seg_df, lower, upper, mode, mass_mg):
+    """Resolve bounds and return a peak analysis, failing explicitly if invalid."""
+    phase = "Endo" if mode == "endo" else "Exo"
+    automatic = lower == 0 and upper == 0
+    try:
+        if automatic:
+            lower, upper = auto_find_integration_bounds(
+                seg_df["Temperature"].values, seg_df["DSC_mW"].values, mode=mode)
+        elif not (np.isfinite(float(lower)) and np.isfinite(float(upper)) and lower < upper):
+            raise ValueError("Min phải nhỏ hơn Max, hoặc cả hai bằng 0 để tự động.")
+        result = analyze_dsc_peak(seg_df, (lower, upper), mode=mode, mass_mg=mass_mg)
+        if result is None:
+            raise ValueError("Khoảng tích phân không đủ dữ liệu hợp lệ.")
+        return result, (lower, upper), automatic
+    except (ValueError, TypeError) as exc:
+        raise gr.Error(f"{phase}: {exc} Vui lòng kiểm tra và nhập Temp Min/Max thủ công.") from exc
 
 
 def analyze_dsc_peak(seg_df: pd.DataFrame, t_range: tuple, mode: str = "exo", mass_mg: float = 1.0):
@@ -94,6 +176,8 @@ def analyze_dsc_peak(seg_df: pd.DataFrame, t_range: tuple, mode: str = "exo", ma
         return None
 
     t_sec = sub["Time_min"].values * 60.0
+    if not np.isfinite(t_sec).all() or np.any(np.diff(t_sec) <= 0):
+        raise ValueError("Thời gian đo trong vùng tích phân phải hữu hạn và tăng liên tục.")
     temp = sub["Temperature"].values
     dsc = sub["DSC_mW"].values
 
@@ -291,6 +375,22 @@ def draw_dsc_chart(df: pd.DataFrame, graph_title: str, dsc_ps: SimpleNamespace):
         endo_key = ("2" if "Segment" in df.columns else ALL_DATA) if dsc_ps.enable_endo else NO_PEAK
         selected = [key for key in keys if key in (exo_key, endo_key)]
     validate_segment_selection(df, selected, exo_key, endo_key)
+    peaks = []
+    for key, enabled, low, high, mode in (
+        (exo_key, dsc_ps.enable_exo, dsc_ps.exo_t_min, dsc_ps.exo_t_max, "exo"),
+        (endo_key, dsc_ps.enable_endo, dsc_ps.endo_t_min, dsc_ps.endo_t_max, "endo"),
+    ):
+        if enabled and key != NO_PEAK:
+            result, bounds, automatic = resolve_dsc_peak(segment_data(df, key), low, high, mode, mass_mg)
+            peaks.append((mode, result))
+            if automatic:
+                phase = "Endo" if mode == "endo" else "Exo"
+                gr.Warning(
+                    f"{dsc_ps.file_stub} — {phase} tự động: {bounds[0]:.2f} đến {bounds[1]:.2f} °C. "
+                    "Cần kiểm tra lại vùng tích phân/baseline và các thông số peak. "
+                    "Enthalpy là giá trị nhập tay, không xác nhận kết quả tự động.",
+                    duration=15,
+                )
     fig, ax = plt.subplots(figsize=(15, 7.8))
     fig.patch.set_facecolor("white")
     ax.set_facecolor("white")
@@ -302,8 +402,6 @@ def draw_dsc_chart(df: pd.DataFrame, graph_title: str, dsc_ps: SimpleNamespace):
         if dsc_ps.label_phase and key == endo_key:
             label += f" — {dsc_ps.label_phase}"
         ax.plot(part["Temperature"], part["DSC_mW"], color=color, linewidth=lw, label=label)
-    seg_exo = segment_data(df, exo_key) if exo_key != NO_PEAK else df.iloc[0:0]
-    seg_endo = segment_data(df, endo_key) if endo_key != NO_PEAK else df.iloc[0:0]
 
     info_fontsize = 14
 
@@ -362,25 +460,11 @@ def draw_dsc_chart(df: pd.DataFrame, graph_title: str, dsc_ps: SimpleNamespace):
             bbox=dict(facecolor="white", edgecolor="none", alpha=0.85, pad=2),
         )
 
-    if dsc_ps.enable_exo and not seg_exo.empty:
-        exo_min, exo_max = (
-            auto_find_integration_bounds(seg_exo["Temperature"].values, seg_exo["DSC_mW"].values, mode="exo")
-            if (dsc_ps.exo_t_min == 0 and dsc_ps.exo_t_max == 0)
-            else (dsc_ps.exo_t_min, dsc_ps.exo_t_max)
-        )
-        p1 = analyze_dsc_peak(seg_exo, (exo_min, exo_max), mode="exo", mass_mg=mass_mg)
-        if p1:
-            render_peak_overlay(p1, color_hex="#111111", text_dx=12.0, text_dy=-1.5)
-
-    if dsc_ps.enable_endo and not seg_endo.empty:
-        t_min, t_max = (
-            auto_find_integration_bounds(seg_endo["Temperature"].values, seg_endo["DSC_mW"].values, mode="endo")
-            if (dsc_ps.endo_t_min == 0 and dsc_ps.endo_t_max == 0)
-            else (dsc_ps.endo_t_min, dsc_ps.endo_t_max)
-        )
-        p2 = analyze_dsc_peak(seg_endo, (t_min, t_max), mode="endo", mass_mg=mass_mg)
-        if p2:
-            render_peak_overlay(p2, color_hex="#ff3b00", text_dx=11.5, text_dy=9.5)
+    for mode, result in peaks:
+        if mode == "exo":
+            render_peak_overlay(result, color_hex="#111111", text_dx=12.0, text_dy=-1.5)
+        else:
+            render_peak_overlay(result, color_hex="#ff3b00", text_dx=11.5, text_dy=9.5)
 
     x_lbl = "Temperature (°C)" if dsc_ps.x_axis_title in ("", "Default") else dsc_ps.x_axis_title
     y_lbl = "DSC (mW)" if dsc_ps.y_axis_title in ("", "Default") else dsc_ps.y_axis_title
@@ -467,6 +551,10 @@ def run_dsc_tab_plot(
     if has_peak and (dsc_enthalpy is None or not np.isfinite(float(dsc_enthalpy)) or float(dsc_enthalpy) <= 0):
         raise gr.Error("Vui lòng nhập Enthalpy (J/g) lớn hơn 0 khi phân tích đỉnh.")
 
+    if not has_peak and dsc_enthalpy is not None:
+        gr.Warning("Đã nhập Enthalpy nhưng chưa chọn segment phân tích đỉnh Exo/Endo. "
+                   "Vui lòng kiểm tra lại nếu cần phân tích peak.", duration=15)
+
     files_list = dsc_files if isinstance(dsc_files, list) else [dsc_files]
     # Validate all files before drawing; do not silently skip missing segments.
     loaded = [read_dsc_file(file) for file in files_list]
@@ -535,15 +623,17 @@ def build_dsc_tab(show_executor_setting: bool = False):
         dsc_sample_mass = gr.Number(value=0, label="Sample Mass (mg) [0 = tự đọc từ file]")
         dsc_label_phase = gr.Textbox(value="Melting Phase", label="Label for Phase")
 
+    gr.Markdown("**Lưu ý:** Nếu chỉ nhập Enthalpy và để Temp Min/Max tự động, "
+                "hãy kiểm tra lại baseline, vùng tích phân và thông số peak trước khi sử dụng kết quả.")
     with gr.Row():
         dsc_exo_segment = gr.Dropdown(choices=peak_choices([]), value=NO_PEAK, label="Exothermic peak segment", interactive=True)
-        dsc_exo_min = gr.Number(value=0, label="Exo Temp Min (°C) [0 = Tự động]")
-        dsc_exo_max = gr.Number(value=0, label="Exo Temp Max (°C) [0 = Tự động]")
+        dsc_exo_min = gr.Number(value=0, label="Exo Temp Min (°C) [Cả hai = 0: Tự động]")
+        dsc_exo_max = gr.Number(value=0, label="Exo Temp Max (°C) [Cả hai = 0: Tự động]")
 
     with gr.Row():
         dsc_endo_segment = gr.Dropdown(choices=peak_choices([]), value=NO_PEAK, label="Endothermic peak segment", interactive=True)
-        dsc_endo_min = gr.Number(value=0, label="Endo Temp Min (°C) [0 = Tự động]")
-        dsc_endo_max = gr.Number(value=0, label="Endo Temp Max (°C) [0 = Tự động]")
+        dsc_endo_min = gr.Number(value=0, label="Endo Temp Min (°C) [Cả hai = 0: Tự động]")
+        dsc_endo_max = gr.Number(value=0, label="Endo Temp Max (°C) [Cả hai = 0: Tự động]")
 
     with gr.Accordion("⚙ Tùy chỉnh nâng cao (Tọa độ trục & Thông số ghi đè)", open=False):
         with gr.Row():
