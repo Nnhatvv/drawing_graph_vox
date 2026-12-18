@@ -1,4 +1,4 @@
-## SPEC — Ghép Charging và Discharging
+## T-history — Ghép Charging và Discharging
 
 Dùng khi hai giai đoạn thí nghiệm nằm ở hai file riêng và cần biểu đồ liên tục theo thời gian tương đối. Hỗ trợ .xlsx, .xls, .xlsm, .csv phù hợp với bộ đọc logger.
 
@@ -12,7 +12,7 @@ Dùng khi hai giai đoạn thí nghiệm nằm ở hai file riêng và cần bi�
 6. Mean time mặc định 5 phút, 0 giữ dữ liệu gốc. Mỗi giai đoạn được lấy trung bình độc lập, không trộn qua điểm nối.
 7. Temperature scale đặt bước chia nhiệt độ; X-axis time format Minutes hoặc Hours áp dụng cả hai preview và biểu đồ cuối. Đơn vị slider luôn là phút.
 8. Hide connecting line between charging and discharging: chỉ ngắt đường nối trên hình, không xóa mẫu hay tạo thêm khoảng trống trong Excel.
-9. Nhấn Run SPEC, tải Download PNG và Download joined Excel.
+9. Nhấn Run T-history, tải Download PNG và Download joined Excel.
 
 ### Hiểu kết quả nối
 
@@ -22,5 +22,5 @@ Ví dụ Charging 08:00–08:30, Discharging hôm sau 10:00–10:30, mẫu mỗi
 
 - Không có cảm biến chung: chuẩn hóa tên cột ở hai file; nhãn hiển thị JSON không thay thế việc thống nhất tên cột gốc.
 - Slider quá ngắn: kéo để giữ ít nhất hai mẫu mỗi giai đoạn.
-- Sửa cắt/nhãn/tham số sau khi chạy: kết quả cũ bị xóa để tránh nhầm; nhấn Run SPEC lại.
+- Sửa cắt/nhãn/tham số sau khi chạy: kết quả cũ bị xóa để tránh nhầm; nhấn Run T-history lại.
 - Đường nối nhảy nhiệt độ: kiểm tra hai điểm cuối/đầu và bật Hide connecting line nếu muốn tách thể hiện hai giai đoạn.
