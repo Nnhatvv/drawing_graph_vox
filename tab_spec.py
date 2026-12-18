@@ -75,7 +75,7 @@ def resolve_labels(columns, raw):
 
 
 def build_spec_tab(normalize, plotter, font_builder, config_builder, detect_columns, default_labels="{}"):
-    gr.Markdown("### SPEC — Charging & Discharging")
+    gr.Markdown("### T-history — Charging & Discharging")
     gr.Markdown("Tải hai file, chọn cảm biến chung và thời điểm kết thúc mỗi giai đoạn. Vùng đỏ sẽ bị loại bỏ.")
     a_state, b_state = gr.State(), gr.State()
     with gr.Row():
@@ -97,8 +97,8 @@ def build_spec_tab(normalize, plotter, font_builder, config_builder, detect_colu
         x_type = gr.Radio(["Minutes", "Hours"], value="Hours", label="X-axis time format")
     break_line = gr.Checkbox(label="Hide connecting line between charging and discharging", value=False)
     gr.Markdown("Điểm cắt luôn nhập theo phút; đơn vị trục X áp dụng cho cả ba biểu đồ.")
-    run = gr.Button("Run SPEC", variant="primary")
-    chart = gr.Image(label="SPEC chart", type="filepath")
+    run = gr.Button("Run T-history", variant="primary")
+    chart = gr.Image(label="T-history chart", type="filepath")
     with gr.Row():
         png = gr.File(label="Download PNG")
         excel = gr.File(label="Download joined Excel")
