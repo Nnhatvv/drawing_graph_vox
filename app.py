@@ -1927,7 +1927,7 @@ with gr.Blocks(title="Thermal Experiment Plotter"
         )
 
         
-      with gr.Tab("SPEC"):
+      with gr.Tab("🌡️ T-history"):
         build_quick_help("spec")
         from tab_spec import build_spec_tab
         build_spec_tab(normalize_datetime, ve_bieu_do, build_font_config, build_plot_config, detect_plot_columns, labels_input_setting)
