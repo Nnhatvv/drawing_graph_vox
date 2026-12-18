@@ -1,6 +1,5 @@
 import os
 import re
-import zipfile
 import tempfile
 from types import SimpleNamespace
 
@@ -11,7 +10,7 @@ import matplotlib as mpl
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MultipleLocator
 
-from generator import images_to_pptx_from_paths, draw_ex
+from generator import draw_ex
 
 
 def parse_sta_txt_to_df(filepath: str):
@@ -58,9 +57,13 @@ def auto_find_integration_bounds(t_arr, dsc_arr, mode="endo", slope_threshold=0.
     y_smooth = pd.Series(dsc_work).rolling(window=10, min_periods=1, center=True).mean().values
     peak_idx = int(np.argmin(y_smooth)) if mode == "endo" else int(np.argmax(y_smooth))
 
-    unique_mask = np.concatenate(([True], np.abs(np.diff(t_work)) > 1e-5))
-    t_u = t_work[unique_mask]
-    y_u = y_smooth[unique_mask]
+    # Temperature can repeat or briefly reverse within a heating/cooling
+    # segment. Use a sorted unique temperature grid for slope estimation only;
+    # keep the original measurement order for peak search and integration.
+    slope_grid = pd.DataFrame({"temperature": t_work, "dsc": y_smooth})
+    slope_grid = slope_grid.groupby("temperature", sort=True)["dsc"].mean()
+    t_u = slope_grid.index.to_numpy()
+    y_u = slope_grid.to_numpy()
 
     if len(t_u) < 5:
         return float(np.min(t_arr)), float(np.max(t_arr))
@@ -163,7 +166,9 @@ def normalize_dsc_columns(df: pd.DataFrame) -> pd.DataFrame:
     col_map = {}
     for c in df.columns:
         cl = str(c).strip().lower()
-        if cl in ("temperature", "temp", "temp/°c", "temp_c", "nhiệt độ") or cl.startswith("temp"):
+        if cl == "segment":
+            col_map[c] = "Segment"
+        elif cl in ("temperature", "temp", "temp/°c", "temp_c", "nhiệt độ") or cl.startswith("temp"):
             if "Temperature" not in col_map.values():
                 col_map[c] = "Temperature"
         elif cl in ("dsc_mw", "dsc", "dsc/mw", "dsc (mw)") or cl.startswith("dsc"):
@@ -183,57 +188,122 @@ def normalize_dsc_columns(df: pd.DataFrame) -> pd.DataFrame:
     df["Temperature"] = pd.to_numeric(df["Temperature"], errors="coerce")
     df["DSC_mW"] = pd.to_numeric(df["DSC_mW"], errors="coerce")
     df["Time_min"] = pd.to_numeric(df["Time_min"], errors="coerce")
-    return df.dropna(subset=["Temperature", "DSC_mW"]).reset_index(drop=True)
+    df = df.dropna(subset=["Temperature", "DSC_mW"]).reset_index(drop=True)
+    if df.empty:
+        raise gr.Error("Không có dữ liệu DSC hợp lệ.")
+    if "Segment" in df.columns:
+        seg = pd.to_numeric(df["Segment"], errors="coerce")
+        if not np.isfinite(seg).all() or (seg < 0).any() or (seg % 1 != 0).any():
+            raise gr.Error("Cột Segment phải chứa số nguyên không âm.")
+        df["Segment"] = seg.astype(int)
+    return df
+
+
+ALL_DATA = "all"
+NO_PEAK = "none"
+
+
+def read_dsc_file(file):
+    path = os.fspath(file) if isinstance(file, (str, os.PathLike)) else os.fspath(file.name)
+    stub = os.path.splitext(os.path.basename(path))[0]
+    if path.lower().endswith((".txt", ".mdsc")):
+        df, name, mass = parse_sta_txt_to_df(path)
+    else:
+        df, name, mass = pd.read_excel(path), stub, 1.0
+    return normalize_dsc_columns(df), stub, name, mass
+
+
+def segment_keys(df):
+    if "Segment" not in df.columns:
+        return [ALL_DATA]
+    return [str(i) for i in sorted(df["Segment"].unique())]
+
+
+def segment_label(key):
+    return "All data (không có cột Segment)" if key == ALL_DATA else f"Segment {key}"
+
+
+def segment_data(df, key):
+    if key == ALL_DATA and "Segment" not in df.columns:
+        return df
+    if "Segment" in df.columns and key in segment_keys(df):
+        return df[df["Segment"] == int(key)]
+    raise gr.Error(f"Không tìm thấy {segment_label(key)} trong file.")
+
+
+def choices_for_segments(keys):
+    return [(segment_label(key), key) for key in keys]
+
+
+def peak_choices(keys):
+    return [("Không phân tích đỉnh", NO_PEAK), *choices_for_segments(keys)]
+
+
+def discover_dsc_segments(files):
+    """List common segments; never guess which segment represents a physical phase."""
+    files = files if isinstance(files, list) else ([files] if files else [])
+    if not files:
+        return [], "Tải file để tự động nhận diện segment."
+    common = None
+    summaries = []
+    for file in files:
+        df, stub, _, mass = read_dsc_file(file)
+        keys = segment_keys(df)
+        common = keys if common is None else [k for k in common if k in keys]
+        descriptions = []
+        for key in keys:
+            part = segment_data(df, key)
+            descriptions.append(f"{segment_label(key)}: {len(part):,} mẫu, "
+                                f"{part.Temperature.min():.2f} đến {part.Temperature.max():.2f} °C")
+        summaries.append(f"{stub} ({mass:g} mg): " + "; ".join(descriptions))
+    if not common:
+        summaries.append("Không có segment chung. Hãy tải các file có segment tương thích hoặc vẽ từng file.")
+    return common, "\n".join(summaries)
+
+
+def validate_segment_selection(df, selected, exo, endo):
+    keys = segment_keys(df)
+    if not selected:
+        raise gr.Error("Vui lòng chọn ít nhất một segment để vẽ.")
+    if any(key not in keys for key in selected):
+        raise gr.Error("Segment đã chọn không có trong tất cả file. Hãy kiểm tra lại dữ liệu.")
+    for key in (exo, endo):
+        if key != NO_PEAK and key not in selected:
+            raise gr.Error("Segment phân tích đỉnh phải nằm trong các segment đã chọn để vẽ.")
 
 
 def draw_dsc_chart(df: pd.DataFrame, graph_title: str, dsc_ps: SimpleNamespace):
     """Vẽ biểu đồ DSC chuẩn SPEC."""
     df = normalize_dsc_columns(df)
     mpl.rcParams["font.family"] = "Arial"
-    fig, ax = plt.subplots(figsize=(15, 7.8))
-    fig.patch.set_facecolor("white")
-    ax.set_facecolor("white")
 
     sample_name = dsc_ps.sample_name or dsc_ps.file_stub
     mass_mg = float(dsc_ps.sample_mass_mg) if dsc_ps.sample_mass_mg > 0 else 1.0
     lw = 2.5
     fw = "bold"
 
-    if "Segment" in df.columns:
-        seg_exo = df[df["Segment"] == 1]
-        seg_endo = df[df["Segment"] == 2]
-
-        if dsc_ps.enable_exo and not seg_exo.empty:
-            ax.plot(
-                seg_exo["Temperature"],
-                seg_exo["DSC_mW"],
-                color="#111111",
-                linewidth=lw,
-                label=f"{sample_name}[2]-DSC" if dsc_ps.enable_endo else (dsc_ps.label_phase or f"{sample_name}[2]-DSC"),
-            )
-
-        if dsc_ps.enable_endo and not seg_endo.empty:
-            ax.plot(
-                seg_endo["Temperature"],
-                seg_endo["DSC_mW"],
-                color="#ff3b00",
-                linewidth=lw,
-                label=dsc_ps.label_phase or f"{sample_name}[3]-DSC",
-            )
-
-        if not dsc_ps.enable_exo and not dsc_ps.enable_endo:
-            raise gr.Error("Vui lòng chọn ít nhất một đỉnh (Exothermic hoặc Endothermic) để vẽ.")
-    else:
-        line_color = "#111111" if (dsc_ps.enable_exo and not dsc_ps.enable_endo) else "#ff3b00"
-        ax.plot(
-            df["Temperature"],
-            df["DSC_mW"],
-            color=line_color,
-            linewidth=lw,
-            label=dsc_ps.label_phase or f"{sample_name}-DSC",
-        )
-        seg_exo = df
-        seg_endo = df
+    selected = getattr(dsc_ps, "selected_segments", None)
+    exo_key = getattr(dsc_ps, "exo_segment", NO_PEAK)
+    endo_key = getattr(dsc_ps, "endo_segment", NO_PEAK)
+    if selected is None:  # compatibility with callers using the old configuration
+        keys = segment_keys(df)
+        exo_key = ("1" if "Segment" in df.columns else ALL_DATA) if dsc_ps.enable_exo else NO_PEAK
+        endo_key = ("2" if "Segment" in df.columns else ALL_DATA) if dsc_ps.enable_endo else NO_PEAK
+        selected = [key for key in keys if key in (exo_key, endo_key)]
+    validate_segment_selection(df, selected, exo_key, endo_key)
+    fig, ax = plt.subplots(figsize=(15, 7.8))
+    fig.patch.set_facecolor("white")
+    ax.set_facecolor("white")
+    palette = ["#2563eb", "#07856a", "#805ad5", "#bf8700", "#64748b"]
+    for i, key in enumerate(selected):
+        part = segment_data(df, key)
+        color = "#ff3b00" if key == endo_key else "#111111" if key == exo_key else palette[i % len(palette)]
+        label = f"{sample_name} — {segment_label(key)}"
+        if dsc_ps.label_phase and key == endo_key:
+            label += f" — {dsc_ps.label_phase}"
+        ax.plot(part["Temperature"], part["DSC_mW"], color=color, linewidth=lw, label=label)
+    seg_exo = segment_data(df, exo_key) if exo_key != NO_PEAK else df.iloc[0:0]
+    seg_endo = segment_data(df, endo_key) if endo_key != NO_PEAK else df.iloc[0:0]
 
     info_fontsize = 14
 
@@ -368,9 +438,13 @@ def draw_dsc_chart(df: pd.DataFrame, graph_title: str, dsc_ps: SimpleNamespace):
 
     clean_title = (graph_title or f"{sample_name}_DSC").replace("\n", " - ").replace("\r", "")
     safe_name = re.sub(r'[\\/*?:"<>|]', "-", clean_title).strip() or "DSC_Chart"
-    img_path = f"{safe_name}.png"
-    plt.savefig(img_path, dpi=int(dsc_ps.dpi_setting), bbox_inches="tight")
-    plt.close()
+    output_dir = getattr(dsc_ps, "output_dir", None)
+    prefix = getattr(dsc_ps, "output_prefix", "")
+    img_path = os.path.join(output_dir or ".", f"{prefix}{safe_name}.png")
+    try:
+        fig.savefig(img_path, dpi=int(dsc_ps.dpi_setting), bbox_inches="tight")
+    finally:
+        plt.close(fig)
     return img_path
 
 
@@ -378,44 +452,43 @@ def run_dsc_tab_plot(
     dsc_files, dsc_title, dsc_executor_name, dsc_show_executor,
     dsc_sample_mass, dsc_label_phase, dsc_integration, dsc_enthalpy,
     dsc_peak_value, dsc_origin_point, dsc_end_point,
-    dsc_enable_exo, dsc_exo_min, dsc_exo_max,
-    dsc_enable_endo, dsc_endo_min, dsc_endo_max,
+    dsc_selected_segments, dsc_exo_segment, dsc_exo_min, dsc_exo_max,
+    dsc_endo_segment, dsc_endo_min, dsc_endo_max,
     dsc_offset_min, dsc_offset_max, dsc_scale_temp, dsc_scale_y,
-    dsc_x_axis_title, dsc_y_axis_title, dsc_save_ppt, dsc_dpi
+    dsc_x_axis_title, dsc_y_axis_title, dsc_dpi
 ):
     if not dsc_files:
         raise gr.Error("Vui lòng upload ít nhất một file dữ liệu DSC (.mdsc, .txt, .xlsx).")
     if dsc_show_executor and dsc_executor_name == "Sửa lại thành tên người thực hiện":
         raise gr.Error("Vui lòng đổi lại tên người thực hiện.")
-    if dsc_enthalpy is None or float(dsc_enthalpy) <= 0:
-        raise gr.Error("Vui lòng nhập giá trị Enthalpy (J/g) lớn hơn 0!")
+    dsc_exo_segment = dsc_exo_segment or NO_PEAK
+    dsc_endo_segment = dsc_endo_segment or NO_PEAK
+    has_peak = dsc_exo_segment != NO_PEAK or dsc_endo_segment != NO_PEAK
+    if has_peak and (dsc_enthalpy is None or not np.isfinite(float(dsc_enthalpy)) or float(dsc_enthalpy) <= 0):
+        raise gr.Error("Vui lòng nhập Enthalpy (J/g) lớn hơn 0 khi phân tích đỉnh.")
 
     files_list = dsc_files if isinstance(dsc_files, list) else [dsc_files]
+    # Validate all files before drawing; do not silently skip missing segments.
+    loaded = [read_dsc_file(file) for file in files_list]
+    for df, *_ in loaded:
+        validate_segment_selection(df, dsc_selected_segments, dsc_exo_segment, dsc_endo_segment)
+    output_dir = tempfile.mkdtemp(prefix="drawing_dsc_")
     image_paths = []
-    temp_excel_path = os.path.join(tempfile.gettempdir(), "dsc_processed_data.xlsx")
-    first_stub = os.path.splitext(os.path.basename(files_list[0].name))[0]
-
-    for f in files_list:
-        file_stub = os.path.splitext(os.path.basename(f.name))[0]
-        dsc_meta = {"sample_name": file_stub, "sample_mass": 1.0}
-
-        if f.name.lower().endswith((".txt", ".mdsc")):
-            df, s_name, s_mass = parse_sta_txt_to_df(f.name)
-            dsc_meta = {"sample_name": s_name, "sample_mass": s_mass}
-            df.to_excel(temp_excel_path, index=False)
-        else:
-            df = pd.read_excel(f.name)
-            df.to_excel(temp_excel_path, index=False)
-
-        final_mass = dsc_sample_mass if (dsc_sample_mass and dsc_sample_mass > 0) else dsc_meta["sample_mass"]
+    for index, (df, file_stub, sample_name, sample_mass) in enumerate(loaded, 1):
+        final_mass = dsc_sample_mass if (dsc_sample_mass and dsc_sample_mass > 0) else sample_mass
         dsc_ps = SimpleNamespace(
             file_stub=file_stub,
-            sample_name=dsc_meta["sample_name"],
+            sample_name=sample_name,
             sample_mass_mg=final_mass,
-            enable_exo=dsc_enable_exo,
+            enable_exo=dsc_exo_segment != NO_PEAK,
+            selected_segments=dsc_selected_segments,
+            exo_segment=dsc_exo_segment,
+            endo_segment=dsc_endo_segment,
+            output_dir=output_dir,
+            output_prefix=f"{index:02d}_",
             exo_t_min=dsc_exo_min,
             exo_t_max=dsc_exo_max,
-            enable_endo=dsc_enable_endo,
+            enable_endo=dsc_endo_segment != NO_PEAK,
             endo_t_min=dsc_endo_min,
             endo_t_max=dsc_endo_max,
             label_phase=dsc_label_phase,
@@ -438,20 +511,8 @@ def run_dsc_tab_plot(
         img_path = draw_dsc_chart(df, dsc_title, dsc_ps)
         image_paths.append(img_path)
 
-    zip_path = image_paths[0] if len(image_paths) == 1 else f"{first_stub}_DSC_charts.zip"
-    if len(image_paths) > 1:
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-            for img in image_paths:
-                zipf.write(img, arcname=os.path.basename(img))
-
-    ppt_path = (
-        images_to_pptx_from_paths(image_paths=image_paths, output_path=f"{first_stub}_DSC.pptx", add_title=True)
-        if (dsc_save_ppt and image_paths)
-        else None
-    )
-
     gr.Success(f"Vẽ thành công {len(image_paths)} biểu đồ DSC!")
-    return image_paths, ppt_path, zip_path, temp_excel_path
+    return image_paths, image_paths
 
 
 def build_dsc_tab(show_executor_setting: bool = False):
@@ -464,18 +525,23 @@ def build_dsc_tab(show_executor_setting: bool = False):
         )
         dsc_title = gr.Textbox(value="", label="Chart Title (Để trống = chuẩn SPEC không tiêu đề)")
 
+    dsc_segment_info = gr.Textbox(label="Segment phát hiện trong file", lines=3, interactive=False)
+    dsc_selected_segments = gr.CheckboxGroup(
+        choices=[], value=[], label="Segments to plot", interactive=True
+    )
+    gr.Markdown("Chọn một hoặc nhiều segment để vẽ. Phân tích đỉnh là tùy chọn riêng.")
     with gr.Row():
-        dsc_enthalpy = gr.Number(value=None, label="Enthalpy (J/g) * [Bắt buộc nhập thủ công]")
+        dsc_enthalpy = gr.Number(value=None, label="Enthalpy (J/g) [Bắt buộc khi phân tích đỉnh]")
         dsc_sample_mass = gr.Number(value=0, label="Sample Mass (mg) [0 = tự đọc từ file]")
         dsc_label_phase = gr.Textbox(value="Melting Phase", label="Label for Phase")
 
     with gr.Row():
-        dsc_enable_exo = gr.Checkbox(label="Tính đỉnh Tỏa nhiệt (Exothermic - Seg 1)", value=False)
+        dsc_exo_segment = gr.Dropdown(choices=peak_choices([]), value=NO_PEAK, label="Exothermic peak segment", interactive=True)
         dsc_exo_min = gr.Number(value=0, label="Exo Temp Min (°C) [0 = Tự động]")
         dsc_exo_max = gr.Number(value=0, label="Exo Temp Max (°C) [0 = Tự động]")
 
     with gr.Row():
-        dsc_enable_endo = gr.Checkbox(label="Tính đỉnh Thu nhiệt (Endothermic - Seg 2)", value=True)
+        dsc_endo_segment = gr.Dropdown(choices=peak_choices([]), value=NO_PEAK, label="Endothermic peak segment", interactive=True)
         dsc_endo_min = gr.Number(value=0, label="Endo Temp Min (°C) [0 = Tự động]")
         dsc_endo_max = gr.Number(value=0, label="Endo Temp Max (°C) [0 = Tự động]")
 
@@ -498,14 +564,33 @@ def build_dsc_tab(show_executor_setting: bool = False):
         dsc_executor_name = gr.Textbox(value="Sửa lại thành tên người thực hiện", label="Tên người thực hiện")
         with gr.Row():
             dsc_show_executor = gr.Checkbox(label="Hiển thị người thực hiện", value=False)
-            dsc_save_ppt = gr.Checkbox(label="Export PowerPoint (.pptx)", value=False)
 
     dsc_run_btn = gr.Button("🚀 Run DSC Plot", variant="primary")
     dsc_gallery = gr.Gallery(label="DSC Charts", height=700, columns=1)
-    with gr.Row():
-        dsc_png_zip = gr.File(label="Download Chart (PNG/ZIP)")
-        dsc_output_excel = gr.File(label="Download Excel")
-    dsc_ppt_file = gr.File(label="Download PPTX")
+    dsc_png = gr.File(label="Download PNG", file_count="multiple", interactive=False)
+
+    def load_segments(files):
+        keys, summary = discover_dsc_segments(files)
+        # Preserve the previous Seg 2 default when available. Otherwise plot
+        # the last available segment with no assumed peak assignment.
+        selected = ["2"] if "2" in keys else keys[-1:]
+        endo = "2" if "2" in selected else (ALL_DATA if ALL_DATA in selected else NO_PEAK)
+        return (gr.update(choices=choices_for_segments(keys), value=selected), summary,
+                gr.update(choices=peak_choices(selected), value=NO_PEAK),
+                gr.update(choices=peak_choices(selected), value=endo), [], [])
+
+    def update_peak_segments(selected, exo, endo):
+        selected = selected or []
+        return (gr.update(choices=peak_choices(selected), value=exo if exo in selected else NO_PEAK),
+                gr.update(choices=peak_choices(selected), value=endo if endo in selected else NO_PEAK),
+                [], [])
+
+    dsc_file.change(load_segments, inputs=dsc_file,
+                    outputs=[dsc_selected_segments, dsc_segment_info, dsc_exo_segment,
+                             dsc_endo_segment, dsc_gallery, dsc_png])
+    dsc_selected_segments.input(update_peak_segments,
+                                inputs=[dsc_selected_segments, dsc_exo_segment, dsc_endo_segment],
+                                outputs=[dsc_exo_segment, dsc_endo_segment, dsc_gallery, dsc_png])
 
     dsc_run_btn.click(
         fn=run_dsc_tab_plot,
@@ -513,10 +598,10 @@ def build_dsc_tab(show_executor_setting: bool = False):
             dsc_file, dsc_title, dsc_executor_name, dsc_show_executor,
             dsc_sample_mass, dsc_label_phase, dsc_integration, dsc_enthalpy,
             dsc_peak_value, dsc_origin_point, dsc_end_point,
-            dsc_enable_exo, dsc_exo_min, dsc_exo_max,
-            dsc_enable_endo, dsc_endo_min, dsc_endo_max,
+            dsc_selected_segments, dsc_exo_segment, dsc_exo_min, dsc_exo_max,
+            dsc_endo_segment, dsc_endo_min, dsc_endo_max,
             dsc_offset_min, dsc_offset_max, dsc_scale_temp, dsc_scale_y,
-            dsc_x_axis_title, dsc_y_axis_title, dsc_save_ppt, dsc_dpi
+            dsc_x_axis_title, dsc_y_axis_title, dsc_dpi
         ],
-        outputs=[dsc_gallery, dsc_ppt_file, dsc_png_zip, dsc_output_excel]
+        outputs=[dsc_gallery, dsc_png]
     )
