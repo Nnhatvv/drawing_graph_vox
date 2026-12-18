@@ -44,8 +44,8 @@ Automatic deployment is triggered by stable SemVer Git tags (vMAJOR.MINOR.PATCH)
 
 ## 5. Implementation status
 
-- Application version: v1.13.0 (documented in README and release merge commit).
-- GitHub Actions workflow: stable SemVer tag pushes and manual dispatch with an existing release tag. Configuration implemented; live deployment not yet verified.
-- Git tag / GitHub Release for v1.13.0 and web UI version display remain pending.
+- Application version: v1.14.1 (synchronized in README and the web UI).
+- GitHub Actions workflow: stable SemVer tag pushes and manual dispatch with an existing release tag. Previous v1.14.0 deployment succeeded.
+- v1.14.1 release and deployment verification: follow the corresponding GitHub Release and Actions run.
 
 Keep this status synchronized as pending changes are implemented.
